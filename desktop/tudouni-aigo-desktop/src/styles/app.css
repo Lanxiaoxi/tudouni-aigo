@@ -1260,10 +1260,44 @@
   vertical-align: -3px;
   user-select: none;
   cursor: default;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+/* Hover deepens the fill by mixing the foreground in, rather than picking a
+   second surface token: the mix moves toward contrast in both themes (darker
+   on light, lighter on dark), so one rule reads as "pressed into" on either. */
+.composer .cp-tok:hover {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--bg-muted), var(--fg) 8%);
+}
+
+/* A chip that expands on click (a long paste) says so on hover with the
+   accent edge, the same signal a selected chip uses. */
+.composer .cp-tok:has(.cp-tok-body.is-openable):hover {
+  border-color: var(--accent-border);
+}
+
+.composer .cp-tok:has(.cp-tok-body.is-openable:active) {
+  background: color-mix(in srgb, var(--bg-muted), var(--fg) 14%);
+}
+
+/* Aiming at ✕ previews the removal on the whole chip: the edge turns warning
+   and the content fades, so the person sees which chip is about to go. */
+.composer .cp-tok:has(.cp-tok-drop:hover) {
+  border-color: var(--warning-border);
+  background: var(--warning-subtle);
+}
+
+.composer .cp-tok:has(.cp-tok-drop:hover) .cp-tok-body {
+  opacity: 0.6;
 }
 
 .composer .cp-tok.is-selected {
   border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--accent-subtle);
 }
 
 /* A chip whose picture or file is still being written: dashed edge rather than
@@ -1293,6 +1327,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 
 .composer .cp-tok-body.is-openable {
@@ -1306,11 +1341,26 @@
   object-fit: cover;
   border-radius: 2px;
   background: var(--bg);
+  transition: transform var(--motion-fast) var(--ease-out);
 }
 
 .composer .cp-tok-icon {
   flex: none;
   color: var(--fg-muted);
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+
+.composer .cp-tok:hover .cp-tok-icon {
+  color: var(--fg);
+}
+
+/* The thumbnail leans forward a little on hover: a hint that the preview
+   above is the full picture. Scaled within the 18px chip, so the line height
+   is untouched. */
+@media (prefers-reduced-motion: no-preference) {
+  .composer .cp-tok:hover .cp-tok-thumb {
+    transform: scale(1.12);
+  }
 }
 
 .composer .cp-tok-name {
@@ -1338,11 +1388,23 @@
   background: transparent;
   color: var(--fg-muted);
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .composer .cp-tok-drop:hover {
-  background: var(--bg);
-  color: var(--fg);
+  background: var(--warning-subtle);
+  color: var(--warning-text);
+}
+
+.composer .cp-tok-drop:active {
+  background: var(--warning-border);
+}
+
+.composer .cp-tok-drop:focus-visible {
+  outline: 2px solid var(--accent-border-strong);
+  outline-offset: 1px;
 }
 
 /* A token nothing stands for is prose, shown as the text it is. */
