@@ -87,7 +87,8 @@ html[data-input-mode='keyboard'] :focus-visible {
    a ring around it is a rectangle around a third of the window rather than an
    indication of where the keyboard is. It draws its own, outside the border, and
    only for the keyboard. */
-html[data-input-mode='keyboard'] .composer textarea:focus-visible {
+html[data-input-mode='keyboard'] .composer textarea:focus-visible,
+html[data-input-mode='keyboard'] .composer .cp-editor:focus-visible {
   box-shadow: none;
 }
 
