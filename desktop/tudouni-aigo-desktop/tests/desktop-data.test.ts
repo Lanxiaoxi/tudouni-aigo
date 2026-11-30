@@ -370,7 +370,21 @@ test('a stored todo is dropped on load, with the run links that pointed at it', 
 
   const data = await hydrateDesktopData();
   assert.deepEqual(data.tasks.map((t) => t.id), ['task-1', 'task-2']);
-  assert.deepEqual(data.taskRuns.map((r) => r.sessionKey), ['a', 'c']);
+  assert.deepEqual(data.taskRuns.map((r) => r.sessionId), ['S-a', 'S-c']);
+});
+
+test('a reloaded run link forgets its bridge key, which a new app run reuses', async () => {
+  reset();
+  fileText = JSON.stringify({
+    ...emptyDesktopData(),
+    tasks: [TASK],
+    taskRuns: [link('task-1', '3')],
+  });
+
+  const data = await hydrateDesktopData();
+  // Key 3 in this launch is some other conversation; only the id identifies the run.
+  assert.equal(data.taskRuns[0].sessionKey, '');
+  assert.equal(data.taskRuns[0].sessionId, 'S-3');
 });
 
 test('a todo too damaged to load still takes its run links with it', async () => {
@@ -385,7 +399,7 @@ test('a todo too damaged to load still takes its run links with it', async () =>
 
   const data = await hydrateDesktopData();
   assert.deepEqual(data.tasks.map((t) => t.id), ['task-1']);
-  assert.deepEqual(data.taskRuns.map((r) => r.sessionKey), ['a']);
+  assert.deepEqual(data.taskRuns.map((r) => r.sessionId), ['S-a']);
 });
 
 test('todos in the legacy localStorage record are dropped by the migration too', async () => {

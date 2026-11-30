@@ -458,8 +458,16 @@ function validate(raw: Record<string, unknown> | null | undefined): DesktopData 
     tasks: Array.isArray(raw.tasks)
       ? raw.tasks.filter(isValidTask).filter((task) => !isLegacyTodo(task)).map(forDisk)
       : empty.tasks,
+    // `sessionKey` is the bridge's per-app-run child counter: a key saved by an
+    // earlier launch can name an unrelated session in this one, which would
+    // make the shelf show "Running" for a task nobody ran and stamp another
+    // conversation's verdict onto an old link. A reloaded link is reachable by
+    // its `sessionId` only.
     taskRuns: Array.isArray(raw.taskRuns)
-      ? raw.taskRuns.filter(isValidTaskRun).filter((link) => !droppedTodos.has(link.taskId))
+      ? raw.taskRuns
+          .filter(isValidTaskRun)
+          .filter((link) => !droppedTodos.has(link.taskId))
+          .map((link) => ({ ...link, sessionKey: '' }))
       : empty.taskRuns,
     // A whole map or nothing: a half-valid record is worse than an empty one
     // (a missing model is a claim "this workspace last used nothing").
