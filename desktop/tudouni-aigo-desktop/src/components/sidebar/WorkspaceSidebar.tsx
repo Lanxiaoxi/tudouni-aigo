@@ -755,13 +755,20 @@ export function WorkspaceSidebar() {
                       aria-current={isCurrent ? 'true' : undefined}
                       onClick={() => void enterRemoteWorkspace(entry.id)}
                     >
-                      <span className="lb-row-name">{entry.label}</span>
-                      {/* The "Remote" tag: the small, quiet marker that tells
-                          a remote row apart from a local one without taking
-                          the row off the card surface — the row already has a
-                          `Server` icon for the same purpose, the tag is the
-                          *readable* half of that signal. */}
-                      <span className="lb-remote-tag">{t('lb.workspaceKind.remote')}</span>
+                      {/* Name and "Remote" tag share a wrapping cell so the
+                          tag is the first thing to go when the rail narrows:
+                          it wraps onto a clipped second line instead of
+                          squeezing the name. The name matters more; the
+                          `Server` icon still says "remote" without the tag. */}
+                      <span className="lb-row-title">
+                        <span className="lb-row-name">{entry.label}</span>
+                        {/* The "Remote" tag: the small, quiet marker that tells
+                            a remote row apart from a local one without taking
+                            the row off the card surface — the row already has a
+                            `Server` icon for the same purpose, the tag is the
+                            *readable* half of that signal. */}
+                        <span className="lb-remote-tag">{t('lb.workspaceKind.remote')}</span>
+                      </span>
                       {/* The readable half of "not installed yet", said where
                           the name is read — the always-visible install button
                           at the row's end is the action for it. Gone the

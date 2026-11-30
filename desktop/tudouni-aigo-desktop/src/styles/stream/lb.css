@@ -362,6 +362,30 @@
   color: var(--fg);
 }
 
+/* Remote rows: name + "Remote" tag in one wrapping cell, one line tall with the
+   overflow clipped. When both no longer fit, the tag wraps onto the hidden
+   second line, so the name keeps the full width; only when the name alone is
+   too long does it shrink to an ellipsis. State badges stay outside this cell
+   (flex: none) so they are never dropped. */
+.lb-row-main .lb-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  column-gap: 8px;
+  row-gap: 0;
+  height: 20px;
+  overflow: hidden;
+}
+
+.lb-row-title .lb-row-name {
+  flex: 0 1 auto;
+  max-width: 100%;
+  line-height: 20px;
+}
+
 /* "current" is a **word**, not a second pill. The capsule already says which
    row it is; a badge would be the third signal for one fact. The accent text is
    the same green the capsule is made of, so the two read as one state. */
