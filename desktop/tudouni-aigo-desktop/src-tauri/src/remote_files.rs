@@ -114,18 +114,61 @@ fn parent_of(path: &str) -> Option<String> {
 /// the first byte is read, for the same reason the picture ceiling is.
 pub const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Copies one remote file to `local_dest`, refusing it first when it is over
-/// `max_bytes`, and writing to a `.part` file so a failure mid-transfer never
-/// leaves a half file behind — the front end treats an existing local copy as
-/// the cache and opens it without re-downloading, so a truncated file would be
-/// served to the person as the deliverable itself.
+/// Whether a local copy still mirrors the remote file, judged by size and
+/// modification time (whole seconds, which is all SFTP reports).
+///
+/// A copy is only reused when **both** are known and equal. A missing remote
+/// field, or a copy written before the download stamped its mtime, counts as
+/// stale: re-pulling a file costs one transfer, while serving an old copy
+/// shows the person a deliverable the model already replaced — the bug this
+/// check exists for (a file presented again after an edit opened unchanged).
+pub(crate) fn copy_is_current(
+    local_len: u64,
+    local_mtime: Option<u64>,
+    remote_size: Option<u64>,
+    remote_mtime: Option<u64>,
+) -> bool {
+    match (remote_size, remote_mtime, local_mtime) {
+        (Some(size), Some(remote), Some(local)) => size == local_len && remote == local,
+        _ => false,
+    }
+}
+
+/// The local copy's (length, mtime in whole seconds), or `None` when there is
+/// no regular file there.
+fn local_stamp(path: &Path) -> Option<(u64, Option<u64>)> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs());
+    Some((meta.len(), mtime))
+}
+
+/// Makes `local_dest` a current copy of one remote file and reports whether
+/// the existing copy was reused (`true`) or the bytes were pulled (`false`).
+///
+/// The remote file is stat'ed every time, on the same connection the transfer
+/// would use: an existing copy is reused only while its size and mtime still
+/// match the remote file's ([`copy_is_current`]). After a transfer the copy's
+/// mtime is set to the remote one, which is what makes the next comparison
+/// meaningful.
+///
+/// The transfer refuses a file over `max_bytes` up front, and writes to a
+/// `.part` file so a failure mid-transfer never leaves a half file behind — a
+/// truncated file in the cache tree would otherwise be served as the
+/// deliverable itself.
 pub fn download(
     target: &SshTarget,
     remote_workspace: &str,
     relative: &str,
     local_dest: &Path,
     max_bytes: u64,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let remote_path = resolve_remote_path(remote_workspace, relative)?;
     let session = dial_session(target)?;
     let sftp = session
@@ -137,6 +180,11 @@ pub fn download(
             "{relative} is not there on the remote host — it may have been moved or deleted"
         )
     })?;
+    if let Some((local_len, local_mtime)) = local_stamp(local_dest) {
+        if copy_is_current(local_len, local_mtime, metadata.size, metadata.mtime) {
+            return Ok(true);
+        }
+    }
     // `size` is an `Option`: some servers report no length for a stream, and
     // `None` here means "no ceiling to enforce", not "zero bytes".
     let size = metadata.size.unwrap_or(0);
@@ -157,6 +205,7 @@ pub fn download(
 
     let copy = (|| -> std::io::Result<()> {
         let mut local = std::fs::File::create(&partial)?;
+        let remote_mtime = metadata.mtime;
         let mut chunk = [0u8; 256 * 1024];
         let mut total: u64 = 0;
         loop {
@@ -177,6 +226,12 @@ pub fn download(
             }
             local.write_all(&chunk[..read])?;
         }
+        // Stamp the copy with the remote mtime: the next open compares the
+        // two to decide whether the copy is still current. A failure here is
+        // not fatal — an unstamped copy simply reads as stale next time.
+        if let Some(secs) = remote_mtime {
+            let _ = local.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs));
+        }
         Ok(())
     })();
 
@@ -184,10 +239,13 @@ pub fn download(
         let _ = std::fs::remove_file(&partial);
         return Err(format!("the download stopped part way: {e}"));
     }
+    // `rename` onto an existing file replaces it on Windows too (std uses
+    // MOVEFILE_REPLACE_EXISTING), so a stale copy is swapped in one step.
     std::fs::rename(&partial, local_dest).map_err(|e| {
         let _ = std::fs::remove_file(&partial);
         format!("could not move the downloaded file into place: {e}")
-    })
+    })?;
+    Ok(false)
 }
 
 /// Reads one remote file into memory, refusing (by size, twice — before the
@@ -607,6 +665,19 @@ mod tests {
         }
         assert_eq!(sanitize_component("COM0"), "COM0");
         assert_eq!(sanitize_component("console.log"), "console.log");
+    }
+
+    #[test]
+    fn a_copy_is_reused_only_while_size_and_mtime_match() {
+        assert!(copy_is_current(10, Some(100), Some(10), Some(100)));
+        // The file was edited and presented again: either fact changing means
+        // the copy no longer mirrors it.
+        assert!(!copy_is_current(10, Some(100), Some(12), Some(100)));
+        assert!(!copy_is_current(10, Some(100), Some(10), Some(101)));
+        // Unknown on either side is stale, never "probably fine".
+        assert!(!copy_is_current(10, Some(100), None, Some(100)));
+        assert!(!copy_is_current(10, Some(100), Some(10), None));
+        assert!(!copy_is_current(10, None, Some(10), Some(100)));
     }
 
     #[test]

@@ -42,8 +42,8 @@ import type { Deliverable } from '@/state/entries';
  * For a **remote** session the open is a two-step act the button absorbs:
  * first it pulls the file down (`deliverable_download` — the boundary is a
  * local `canonicalize`, which cannot reach the far host), and once the copy is
- * on this machine the button becomes "open the copy" (a second press serves
- * the cache without re-downloading, and a refresh control re-pulls it). The
+ * on this machine the button becomes "open the copy" (a later press reuses the
+ * copy only while the remote file's size and mtime still match it). The
  * card's single affordance stays "get me the file" — the two steps are an
  * implementation detail of *where* the file is, not a second thing to learn.
  *

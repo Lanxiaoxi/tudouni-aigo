@@ -171,8 +171,9 @@ pub(crate) fn open_file_path(workspace: String, path: String) -> Result<(), Stri
 /// The local destination keeps the workspace's own shape per segment
 /// (`remote_files::local_download_path`): one directory per
 /// (host, user, remote workspace), then the file's own relative path. An
-/// existing copy is served as-is — a second press is "open the copy", not a
-/// re-download.
+/// existing copy is reused only while the remote file's size and mtime still
+/// match it (`remote_files::download` stats it on every call); a file the
+/// model edited and presented again is pulled afresh.
 #[tauri::command]
 pub(crate) async fn deliverable_download(
     app: AppHandle,
@@ -218,18 +219,15 @@ fn deliverable_download_blocking(
         (workspace, ssh, dest)
     };
 
-    if dest.is_file() {
-        return Ok(DownloadedDeliverable {
-            path: dest.to_string_lossy().to_string(),
-            from_cache: true,
-        });
-    }
-
+    // An existing copy is not trusted on its own: the model may have edited
+    // the file and presented it again under the same path. `download` stats
+    // the remote file and reuses the copy only while it still matches.
     let target = ssh.to_target();
-    remote_files::download(&target, &workspace, path.trim(), &dest, remote_files::MAX_DOWNLOAD_BYTES)?;
+    let from_cache =
+        remote_files::download(&target, &workspace, path.trim(), &dest, remote_files::MAX_DOWNLOAD_BYTES)?;
 
     Ok(DownloadedDeliverable {
         path: dest.to_string_lossy().to_string(),
-        from_cache: false,
+        from_cache,
     })
 }

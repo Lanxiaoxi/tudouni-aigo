@@ -2046,8 +2046,9 @@ export interface DownloadedDeliverable {
  * The card's "open" becomes "download" for a remote workspace for one reason:
  * `deliverable_open`'s boundary is a local `canonicalize`, which cannot reach
  * a file on the far host. This command pulls the bytes over, and the OS opens
- * the local copy. A second call for the same file serves the cached copy
- * without re-downloading (`fromCache: true`).
+ * the local copy. A later call for the same file stats the remote file and
+ * reuses the copy only while its size and mtime still match
+ * (`fromCache: true`); a changed file is pulled again.
  *
  * Rejections arrive as sentences written for the person reading the card, the
  * same convention as every other bridge refusal.

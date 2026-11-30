@@ -20,7 +20,8 @@ export interface DeliverableOpener {
   /**
    * The local copy of a **remote** file, per path, once it has been pulled
    * down. `undefined` (absent) is "not downloaded yet", which is what turns the
-   * control into a download rather than an open.
+   * control into a download rather than an open. It is not a cache: every
+   * open still asks Rust, which re-pulls the file when the remote one changed.
    */
   copied: Record<string, string | null>;
   /** Open one file in the OS default application, downloading it first if remote. */
@@ -83,14 +84,15 @@ export function useDeliverableOpen(): DeliverableOpener {
         return;
       }
       // Remote door: download first, open the copy second. The two are one
-      // gesture here — the control means "get me the file" — and the copied map
-      // is what turns the second press into an instant open.
+      // gesture here — the control means "get me the file".
+      //
+      // Every press goes back through `deliverable_download`, even when this
+      // surface already holds a copy: the model may have edited the file and
+      // presented it again under the same path, and only the Rust side can
+      // tell (it stats the remote file and reuses the copy only while size and
+      // mtime still match). Opening the remembered path directly would serve
+      // the old bytes. The `copied` map now only decides the control's icon.
       if (remoteWorkspaceId !== null) {
-        const existing = copied[file.path];
-        if (existing !== null && existing !== undefined) {
-          await openCopy(file, existing);
-          return;
-        }
         setPhase((current) => ({ ...current, [file.path]: 'opening' }));
         try {
           const downloaded = await downloadDeliverable(childKey, file.path);
