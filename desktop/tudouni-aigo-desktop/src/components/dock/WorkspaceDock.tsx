@@ -204,8 +204,34 @@ export function WorkspaceDock({ layout, capabilities }: WorkspaceDockProps) {
         style={termStyle}
         aria-label={t('dock.term.title')}
       >
-        <div className="dock-term-head">
+        {/* The whole title bar folds and unfolds, like clicking the chevron.
+            The chevron stays a real button so the keyboard and screen readers
+            keep one focusable, labelled control; the bar's own click is the
+            pointer shortcut, and clicks on the other actions are left alone. */}
+        <div
+          className="dock-term-head"
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest('.dock-term-actions')) return;
+            setDockTermVisible(!termVisible);
+          }}
+        >
           <span className="dock-term-title">{t('dock.term.title')}</span>
+          <Tip label={`${termVisible ? t('dock.term.fold') : t('dock.term.unfold')} (${DOCK_SHORTCUT_LABELS.terminal})`}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon btn-compact dock-term-toggle"
+              aria-label={termVisible ? t('dock.term.fold') : t('dock.term.unfold')}
+              aria-expanded={termVisible}
+              aria-keyshortcuts={DOCK_SHORTCUT_ARIA.terminal}
+              onClick={(e) => {
+                // The bar toggles too; stopping here keeps it to one toggle.
+                e.stopPropagation();
+                setDockTermVisible(!termVisible);
+              }}
+            >
+              {termVisible ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            </button>
+          </Tip>
           <span className="dock-term-actions">
             {termVisible ? (
               <Tip label={maximized ? t('dock.term.restore') : t('dock.term.maximize')}>
@@ -220,18 +246,6 @@ export function WorkspaceDock({ layout, capabilities }: WorkspaceDockProps) {
                 </button>
               </Tip>
             ) : null}
-            <Tip label={`${termVisible ? t('dock.term.fold') : t('dock.term.unfold')} (${DOCK_SHORTCUT_LABELS.terminal})`}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon btn-compact"
-                aria-label={termVisible ? t('dock.term.fold') : t('dock.term.unfold')}
-                aria-expanded={termVisible}
-                aria-keyshortcuts={DOCK_SHORTCUT_ARIA.terminal}
-                onClick={() => setDockTermVisible(!termVisible)}
-              >
-                {termVisible ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-              </button>
-            </Tip>
           </span>
         </div>
         {termVisible ? (

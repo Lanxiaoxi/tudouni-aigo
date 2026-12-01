@@ -229,16 +229,35 @@
 
 .dock-term-head {
   flex: none;
-  display: flex;
+  /* Title | chevron | actions. The two outer tracks are equal, so the fold
+     chevron sits at the bar's true centre whatever the title or the actions
+     measure (the maximize button comes and goes with the fold). */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-1);
   height: 32px;
   /* The row pad plus the mode buttons' own 8px, so the title starts where
      the mode icons do — the two header rows share one left edge. */
   padding: 0 var(--space-2) 0 calc(var(--space-3) + var(--space-2));
+  /* The whole bar folds and unfolds the terminal. */
+  cursor: pointer;
+  user-select: none;
+}
+
+.dock-term-head:hover {
+  background: var(--lb-hover);
+}
+
+.dock-term-toggle {
+  justify-self: center;
 }
 
 .dock-term-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--fg-secondary);
   font-size: var(--text-compact);
   font-weight: 600;
@@ -248,7 +267,10 @@
 .dock-term-actions {
   display: inline-flex;
   align-items: center;
+  justify-self: end;
   gap: var(--space-1);
+  /* The maximize button keeps its own pointer and does not fold the bar. */
+  cursor: default;
 }
 
 .dock-term-body {
