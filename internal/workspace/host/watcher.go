@@ -80,14 +80,29 @@ func skipDir(rel string) bool {
 // `.git` is the special case: only its top level (HEAD, index, MERGE_HEAD, ...)
 // and `refs/` are watched. The object store is where the churn is, and none of it
 // changes what a status panel would show that refs and the index do not.
+//
+// The same holds for a nested repository's `.git` (`app/.git`): a workspace that
+// groups several checkouts shows their status too, and their object stores are
+// just as noisy.
 func watchableDir(rel string) bool {
-	if rel == ".git" || rel == ".git/refs" || strings.HasPrefix(rel, ".git/refs/") {
-		return true
-	}
-	if rel == ".git" || strings.HasPrefix(rel, ".git/") {
-		return false
+	if _, inside, ok := splitGitPath(rel); ok {
+		return inside == "" || inside == "refs" || strings.HasPrefix(inside, "refs/")
 	}
 	return !skipDir(rel)
+}
+
+// splitGitPath finds the first `.git` component of a workspace-relative path.
+// ok is false when there is none; otherwise inside is what follows `.git/` ("" for
+// the `.git` directory itself) and repo is the directory holding it ("" at the
+// workspace root).
+func splitGitPath(rel string) (repo, inside string, ok bool) {
+	parts := strings.Split(rel, "/")
+	for i, part := range parts {
+		if part == ".git" {
+			return strings.Join(parts[:i], "/"), strings.Join(parts[i+1:], "/"), true
+		}
+	}
+	return "", "", false
 }
 
 // gitFileRelevant reports whether a path inside `.git` is worth an event.
@@ -210,7 +225,7 @@ func (w *Watcher) walk(dir string, report bool) {
 		}
 		if path != dir || dir != w.root {
 			if rel != "" && !watchableDir(rel) {
-				if report && rel != ".git" && !strings.HasPrefix(rel, ".git/") {
+				if _, _, isGit := splitGitPath(rel); report && !isGit {
 					w.hub.Add(rel, ChangeCreated)
 				}
 				return fs.SkipDir
@@ -273,15 +288,14 @@ func (w *Watcher) handle(event fsnotify.Event) {
 	if !ok || rel == "" {
 		return
 	}
-	if rel == ".git" {
+	if _, inside, isGit := splitGitPath(rel); isGit && inside == "" {
 		w.hub.AddGit()
 		if event.Has(fsnotify.Create) {
 			w.queueWalk(event.Name, false)
 		}
 		return
 	}
-	if strings.HasPrefix(rel, ".git/") {
-		inside := strings.TrimPrefix(rel, ".git/")
+	if _, inside, isGit := splitGitPath(rel); isGit {
 		if !gitFileRelevant(inside) {
 			return
 		}

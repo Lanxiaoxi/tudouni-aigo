@@ -185,7 +185,13 @@ func TestSkipRules(t *testing.T) {
 			t.Errorf("%s must be watched", rel)
 		}
 	}
-	for _, rel := range []string{".git/objects", ".git/objects/ab", ".git/logs"} {
+	// A nested checkout's `.git` follows the same rules as the root's.
+	for _, rel := range []string{"app/.git", "app/.git/refs/heads", "a/b/.git/refs"} {
+		if !watchableDir(rel) {
+			t.Errorf("%s must be watched", rel)
+		}
+	}
+	for _, rel := range []string{".git/objects", ".git/objects/ab", ".git/logs", "app/.git/objects", "a/b/.git/logs"} {
 		if watchableDir(rel) {
 			t.Errorf("%s must not be watched", rel)
 		}

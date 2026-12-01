@@ -2936,7 +2936,10 @@ export const en = {
   'dock.git.error.title': 'Could not read Git status',
   'dock.git.error.stale': 'Could not refresh Git status: {message}',
   'dock.git.notRepo.title': 'Not a Git repository',
-  'dock.git.notRepo.hint': 'This workspace is not inside a repository, so there are no changes to show.',
+  'dock.git.notRepo.hint':
+    'This workspace is not inside a repository and holds none in its first three folder levels, so there are no changes to show.',
+  'dock.git.repos.title': '{n} repositories',
+  'dock.git.repos.error': 'Could not read this repository: {message}',
   'dock.git.detached': 'Detached HEAD',
   'dock.git.noBranch': 'No branch',
   'dock.git.detachedBadge': 'detached',

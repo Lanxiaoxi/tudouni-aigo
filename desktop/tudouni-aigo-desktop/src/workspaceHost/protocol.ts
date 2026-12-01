@@ -242,9 +242,34 @@ export interface GitStatusEntry {
   untracked: boolean;
 }
 
+/** One repository's HEAD and changes; entry paths are workspace-relative. */
+export interface GitRepoState {
+  branch: string;
+  head: string;
+  upstream: string;
+  ahead: number;
+  behind: number;
+  detached: boolean;
+  unborn: boolean;
+  operation: GitOperation;
+  entries: GitStatusEntry[];
+  truncated: boolean;
+}
+
+/** A repository found below a workspace that is not itself in one. */
+export interface GitNestedRepo extends GitRepoState {
+  /** Workspace-relative root of this repository. */
+  path: string;
+  /** Set when this repository could not be read; its state is then empty. */
+  error?: string;
+}
+
 export interface GitStatus {
   /** False outside a repository, which is not an error. */
   repo: boolean;
+  /** When `repo` is false: the repositories below the workspace (maybe none).
+   *  Optional because an older host does not send it. */
+  repos?: GitNestedRepo[];
   branch: string;
   head: string;
   upstream: string;

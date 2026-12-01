@@ -24,7 +24,14 @@ import { isHosted, openFilePath } from '@/runtime/tauri';
 import { copyText } from '@/utils/clipboard';
 import { useWorkspaceUi } from '@/state/workspaceDock/selectors';
 import { ancestorsOf } from '@/state/workspaceDock/dataCache';
-import { NO_DECOR, decorFromStatus, letterTone, pickDiffSource } from '@/state/workspaceDock/gitModel';
+import {
+  NO_DECOR,
+  decorFromStatus,
+  hasRepos,
+  letterTone,
+  pickDiffSource,
+  statusEntries,
+} from '@/state/workspaceDock/gitModel';
 import {
   buildTreeRows,
   isPathVisible,
@@ -173,7 +180,7 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
   useGitWhenStale(cache, capabilities.git, data);
   const status = data.git.status;
   const decor = useMemo(
-    () => (status?.repo ? decorFromStatus(status.entries) : NO_DECOR),
+    () => (hasRepos(status) ? decorFromStatus(statusEntries(status)) : NO_DECOR),
     [status],
   );
 
@@ -293,7 +300,8 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
       icon: <Terminal size={13} />,
       onSelect: () => requestTerminalAt(terminalDirFor(row.path, row.kind)),
     });
-    const source = capabilities.git && status?.repo && isFile ? pickDiffSource(status.entries, row.path) : null;
+    const source =
+      capabilities.git && hasRepos(status) && isFile ? pickDiffSource(statusEntries(status), row.path) : null;
     if (source !== null) {
       out.push({
         id: 'diff',

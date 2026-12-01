@@ -53,10 +53,36 @@ func GetDiff(ctx context.Context, dir, rel, source string) (*DiffResult, error) 
 	if source != SourceWorktree && source != SourceIndex && source != SourceUntracked {
 		return nil, fmt.Errorf("unknown diff source %q", source)
 	}
+	// The path the answer carries is the one asked for (workspace-relative);
+	// `dir`/`clean` below may be narrowed to a nested repository and the file's
+	// path inside it, because that is where git has to run.
+	asked := clean
 	if _, err := Open(ctx, dir); err != nil {
-		return nil, err
+		if !errors.Is(err, ErrNotRepo) {
+			return nil, err
+		}
+		// The workspace holds repositories instead of sitting in one.
+		sub, inner, lerr := locate(ctx, dir, clean)
+		if lerr != nil {
+			return nil, lerr
+		}
+		repoRel := strings.TrimSuffix(strings.TrimSuffix(clean, inner), "/")
+		result, err := diffIn(ctx, sub, inner, source)
+		if err != nil {
+			return nil, err
+		}
+		result.Path = asked
+		if result.OldPath != "" {
+			result.OldPath = path.Join(repoRel, result.OldPath)
+		}
+		return result, nil
 	}
+	return diffIn(ctx, dir, clean, source)
+}
 
+// diffIn runs the diff of clean (relative to dir) inside the repository that
+// contains dir.
+func diffIn(ctx context.Context, dir, clean, source string) (*DiffResult, error) {
 	result := &DiffResult{Path: clean, Source: source}
 	// --no-ext-diff and --no-textconv: both run programs named in the repository's
 	// own config, and a viewer must not execute what a clone brought along.

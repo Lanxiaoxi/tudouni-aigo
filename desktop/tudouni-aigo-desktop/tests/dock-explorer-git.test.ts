@@ -24,8 +24,11 @@ import {
   applyGitFilter,
   decorFromStatus,
   flattenGroups,
+  gitSections,
   groupGitStatus,
+  hasRepos,
   pickDiffSource,
+  statusEntries,
 } from '@/state/workspaceDock/gitModel';
 import { parseUnifiedDiff, splitAvailable, splitRows } from '@/state/workspaceDock/diffParse';
 import {
@@ -460,6 +463,46 @@ test('which diff the Explorer opens for a file', () => {
   assert.equal(pickDiffSource(entries, 'u'), 'untracked');
   assert.equal(pickDiffSource(entries, 'c'), 'worktree');
   assert.equal(pickDiffSource(entries, 'nope'), null);
+});
+
+test('a workspace holding several repositories: one section each, entries merged for the tree', () => {
+  const nested = status([], {
+    repo: false,
+    branch: '',
+    head: '',
+    repos: [
+      { ...status([g('api/a.go', '.', 'M')]), path: 'api' },
+      { ...status([], { branch: 'dev' }), path: 'web' },
+      { ...status([]), path: 'broken', error: 'boom' },
+    ],
+  });
+  assert.equal(hasRepos(nested), true);
+  const sections = gitSections(nested);
+  assert.deepEqual(
+    sections.map((s) => [s.path, s.error, flattenGroups(s.groups).length]),
+    [
+      ['api', '', 1],
+      ['web', '', 0],
+      ['broken', 'boom', 0],
+    ],
+  );
+  assert.equal(sections[1]!.state.branch, 'dev');
+  assert.deepEqual(
+    statusEntries(nested).map((e) => e.path),
+    ['api/a.go'],
+  );
+  assert.equal(pickDiffSource(statusEntries(nested), 'api/a.go'), 'worktree');
+
+  // The workspace's own repository is one unnamed section, as before.
+  const own = status([g('x', 'M', '.')]);
+  assert.deepEqual(
+    gitSections(own).map((s) => s.path),
+    [''],
+  );
+  // Neither a repository nor holding one; an older host omits `repos`.
+  assert.equal(hasRepos(status([], { repo: false, repos: [] })), false);
+  assert.equal(hasRepos(status([], { repo: false })), false);
+  assert.deepEqual(gitSections(null), []);
 });
 
 /* ============================================================

@@ -93,7 +93,9 @@ host 启动后立刻发：
  "truncated":false}
 ```
 
-- 不是仓库：`{"repo":false, ...其余为零值}`，不是错误。没有 git：`not_git`。
+- 不是仓库：`{"repo":false, ...其余为零值, "repos":[...]}`，不是错误。没有 git：`not_git`。
+- `repos`：工作区本身不在仓库里时，列出工作区**之下**的仓库（含 `.git` 目录或文件的目录，最多向下 3 层、最多 32 个；不进 `node_modules`/`dist`/`target`/`.tudouni`，找到一个仓库后不再往它里面找）。每项是 `{path, error?, branch, head, upstream, ahead, behind, detached, unborn, operation, entries, truncated}`：`path` 是仓库根的工作区相对路径，`entries[].path` 同样是**工作区**相对路径（带 `path/` 前缀）；单个仓库读失败时只在那一项上给 `error`。`repo:true` 时 `repos` 恒为 `[]`。
+- `git_diff` 在工作区不是仓库时，按 `path` 最近的、带 `.git` 的祖先目录定位仓库；文件不属于任何仓库 → `not_git`。
 - `operation`：`""` | `merge` | `rebase` | `cherry-pick` | `revert` | `bisect`。
 - `index`/`worktree` 用 porcelain v2 的单字母（`.` 表示无变化）；未跟踪文件 `untracked:true` 且两者为 `?`；冲突 `conflict:true` 且为 `U` 等原字母。
 - 路径都是**工作区**相对路径；仓库根在工作区上级时，工作区外的条目被丢弃。条目上限 2000，超出 `truncated:true`。

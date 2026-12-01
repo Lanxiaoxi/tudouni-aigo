@@ -260,6 +260,61 @@
   font-family: var(--font-mono);
 }
 
+/* Several repositories below a non-repository workspace: one block each, with
+   the repository's folder as its title and its branch beside it. */
+.dock-git-head.is-multi {
+  border-bottom: 1px solid var(--lb-line);
+  padding-bottom: var(--space-2);
+}
+
+.dock-git-repo {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--lb-line);
+  padding-bottom: var(--space-1);
+}
+
+.dock-git-repo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+}
+
+.dock-git-repo-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.dock-git-id.is-compact {
+  flex: none;
+  max-width: 60%;
+}
+
+.dock-git-id.is-compact .dock-git-branch {
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
+}
+
+.dock-git-meta.is-compact {
+  padding-bottom: var(--space-1);
+  border-bottom: none;
+}
+
+.dock-git-repo-clean {
+  padding: 0 var(--space-3) var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+}
+
 /* The tracked/untracked filter: one row of the same segmented buttons the
    viewer's layout and Markdown switches use (`.dock-seg-btn`), wrapped in a
    bordered strip that stretches the navigator's width so the three stops share

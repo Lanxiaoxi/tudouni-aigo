@@ -174,7 +174,9 @@ func (m *terminalManager) list() any {
 		all = append(all, item)
 	}
 	m.mu.Unlock()
-	sort.Slice(all, func(i, j int) bool { return all[i].born.Before(all[j].born) || (all[i].born.Equal(all[j].born) && all[i].id < all[j].id) })
+	sort.Slice(all, func(i, j int) bool {
+		return all[i].born.Before(all[j].born) || (all[i].born.Equal(all[j].born) && all[i].id < all[j].id)
+	})
 	infos := make([]termInfo, 0, len(all))
 	for _, item := range all {
 		infos = append(infos, item.info())

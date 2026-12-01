@@ -150,6 +150,77 @@ func TestNotARepoIsNotAnError(t *testing.T) {
 	}
 }
 
+// A workspace that is not a repository but groups several checkouts reports each
+// of them, with workspace-relative paths, and diffs resolve to the right one.
+func TestNestedRepositories(t *testing.T) {
+	needGit(t)
+	ws := t.TempDir()
+	if _, err := Open(context.Background(), ws); err != ErrNotRepo {
+		t.Skipf("temp dir is inside a repository (%v)", err)
+	}
+	mk := func(rel string) string {
+		dir := filepath.Join(ws, filepath.FromSlash(rel))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git(t, dir, "init", "-q")
+		write(t, filepath.Join(dir, "a.txt"), "one\n")
+		git(t, dir, "add", ".")
+		git(t, dir, "commit", "-q", "-m", "init")
+		return dir
+	}
+	api := mk("api")
+	web := mk("group/web")
+	mk("clean")
+	// Too deep to be found, and below ignored trees: neither is reported.
+	mk("x/y/z/deep")
+	mk("node_modules/dep")
+	write(t, filepath.Join(ws, "loose.txt"), "not in any repo\n")
+
+	write(t, filepath.Join(api, "a.txt"), "one\ntwo\n")
+	write(t, filepath.Join(web, "sub", "new.txt"), "n\n")
+
+	status, err := GetStatus(context.Background(), ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Repo || len(status.Entries) != 0 {
+		t.Fatalf("the workspace itself is not a repository: %+v", status)
+	}
+	var paths []string
+	for _, r := range status.Repos {
+		paths = append(paths, r.Path)
+	}
+	if strings.Join(paths, ",") != "api,clean,group/web" {
+		t.Fatalf("repos = %v", paths)
+	}
+	byPath := map[string]RepoStatus{}
+	for _, r := range status.Repos {
+		byPath[r.Path] = r
+	}
+	if r := byPath["api"]; r.Branch != "main" || len(r.Entries) != 1 || r.Entries[0].Path != "api/a.txt" || r.Entries[0].Worktree != "M" {
+		t.Errorf("api: %+v", r)
+	}
+	if r := byPath["group/web"]; len(r.Entries) != 1 || r.Entries[0].Path != "group/web/sub/new.txt" || !r.Entries[0].Untracked {
+		t.Errorf("web: %+v", r)
+	}
+	if r := byPath["clean"]; len(r.Entries) != 0 || r.Error != "" {
+		t.Errorf("clean: %+v", r)
+	}
+
+	d, err := GetDiff(context.Background(), ws, "api/a.txt", SourceWorktree)
+	if err != nil || !strings.Contains(d.Diff, "+two") || d.Path != "api/a.txt" {
+		t.Fatalf("nested worktree diff: %+v %v", d, err)
+	}
+	d, err = GetDiff(context.Background(), ws, "group/web/sub/new.txt", SourceUntracked)
+	if err != nil || !strings.Contains(d.Diff, "+n") {
+		t.Fatalf("nested untracked diff: %+v %v", d, err)
+	}
+	if _, err := GetDiff(context.Background(), ws, "loose.txt", SourceWorktree); err != ErrNotRepo {
+		t.Fatalf("a file in no repository: %v", err)
+	}
+}
+
 func TestStatusStagedAndUnstagedSameFile(t *testing.T) {
 	dir := newRepo(t)
 	write(t, filepath.Join(dir, "a.txt"), "one\n")

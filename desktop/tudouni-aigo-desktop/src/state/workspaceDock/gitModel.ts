@@ -6,7 +6,7 @@
  * index **and** another in the worktree is two rows in two groups, not one row
  * de-duplicated by path.
  */
-import type { GitDiffSource, GitStatusEntry } from '@/workspaceHost/protocol';
+import type { GitDiffSource, GitRepoState, GitStatus, GitStatusEntry } from '@/workspaceHost/protocol';
 import { ancestorsOf } from './dataCache';
 
 export type GitGroupName = 'staged' | 'unstaged' | 'conflicts';
@@ -99,6 +99,32 @@ export function groupGitStatus(entries: readonly GitStatusEntry[]): GitGroups {
   return out;
 }
 
+/** One repository as the Git page draws it. */
+export interface GitSection {
+  /** Workspace-relative root; `''` for the repository the workspace sits in. */
+  path: string;
+  state: GitRepoState;
+  /** Why this repository could not be read; `''` when it could. */
+  error: string;
+  groups: GitGroups;
+}
+
+/**
+ * The status as sections: one for the workspace's own repository, or one per
+ * repository found below a workspace that is not in one (in the host's order,
+ * which is sorted by path). Empty when there is nothing git-backed to show.
+ */
+export function gitSections(status: GitStatus | null): GitSection[] {
+  if (status === null) return [];
+  if (status.repo) return [{ path: '', state: status, error: '', groups: groupGitStatus(status.entries) }];
+  return (status.repos ?? []).map((r) => ({
+    path: r.path,
+    state: r,
+    error: r.error ?? '',
+    groups: groupGitStatus(r.entries),
+  }));
+}
+
 /** The three groups in display order (design 6.2), empty ones kept so a caller can decide. */
 export const GIT_GROUP_ORDER: readonly GitGroupName[] = ['staged', 'unstaged', 'conflicts'];
 
@@ -166,6 +192,25 @@ export interface GitDecor {
 }
 
 export const NO_DECOR: GitDecor = { letters: new Map(), dirs: new Set() };
+
+/** Whether a status has anything git-backed to show: the workspace is a
+ *  repository, or it holds repositories below it. */
+export function hasRepos(status: GitStatus | null): boolean {
+  if (status === null) return false;
+  return status.repo || (status.repos ?? []).length > 0;
+}
+
+/**
+ * Every entry the status reports, across repositories. Paths are
+ * workspace-relative in both shapes (the host prefixes a nested repository's
+ * entries with its path), so the tree decoration and the Explorer's diff lookup
+ * need not know which shape they got.
+ */
+export function statusEntries(status: GitStatus | null): GitStatusEntry[] {
+  if (status === null) return [];
+  if (status.repo) return status.entries;
+  return (status.repos ?? []).flatMap((r) => r.entries);
+}
 
 export function decorFromStatus(entries: readonly GitStatusEntry[]): GitDecor {
   const letters = new Map<string, string>();

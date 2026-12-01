@@ -8,13 +8,15 @@ import {
   GIT_GROUP_ORDER,
   applyGitFilter,
   flattenGroups,
-  groupGitStatus,
+  gitSections,
   isGitFilter,
   letterTone,
   type GitFilter,
   type GitGroupName,
+  type GitGroups,
   type GitRowItem,
 } from '@/state/workspaceDock/gitModel';
+import type { GitRepoState } from '@/workspaceHost/protocol';
 import type { DockModuleProps } from '../modules';
 import { useDataState, useGitCalibration, useGitWhenStale, useWorkspaceCache } from '../data';
 import { usePersistedPref } from '../dockPrefs';
@@ -61,13 +63,19 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
   useGitWhenStale(cache, true, data);
 
   const { status, loading, error, errorCode } = data.git;
-  const groups = useMemo(() => (status?.repo ? groupGitStatus(status.entries) : null), [status]);
-  const visibleGroups = useMemo(() => (groups === null ? null : applyGitFilter(groups, filter)), [groups, filter]);
-  const flat = useMemo(() => (visibleGroups === null ? [] : flattenGroups(visibleGroups)), [visibleGroups]);
+  // One section per repository: the workspace's own, or each one found below a
+  // workspace that is not a repository itself. Entry paths are workspace-relative
+  // in both shapes, so row keys and the selection stay unique across sections.
+  const sections = useMemo(() => gitSections(status), [status]);
+  const visible = useMemo(
+    () => sections.map((s) => ({ ...s, groups: applyGitFilter(s.groups, filter) })),
+    [sections, filter],
+  );
+  const flat = useMemo(() => visible.flatMap((s) => flattenGroups(s.groups)), [visible]);
   // The unfiltered list, behind the "clean" empty state: a repo with changes
   // that the filter happens to hide must say "none match" rather than the
   // outright lie "no changes".
-  const flatAll = useMemo(() => (groups === null ? [] : flattenGroups(groups)), [groups]);
+  const flatAll = useMemo(() => sections.flatMap((s) => flattenGroups(s.groups)), [sections]);
 
   const selectedKey =
     selection === null
@@ -150,7 +158,7 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
     );
   }
 
-  if (!status.repo) {
+  if (sections.length === 0) {
     return (
       <div className="dock-git">
         <div className="dock-git-head">
@@ -164,54 +172,89 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
     );
   }
 
-  const branchLabel = status.detached
-    ? t('dock.git.detached')
-    : status.branch !== ''
-      ? status.branch
-      : t('dock.git.noBranch');
+  // The workspace is the repository: its branch is the page's header, as before.
+  // Otherwise the header names how many repositories there are, and each one
+  // gets its own header inside the list.
+  const single = sections.length === 1 && sections[0]!.path === '' ? sections[0]! : null;
+  const truncated = sections.some((s) => s.state.truncated);
+
+  const renderRows = (groups: GitGroups) =>
+    GIT_GROUP_ORDER.map((group) => {
+      const rows = groups[group];
+      if (rows.length === 0) return null;
+      return (
+        <div key={group} role="group" aria-label={t(GROUP_LABEL[group])} className="dock-git-group">
+          <div className="dock-git-group-title" aria-hidden="true">
+            {t(GROUP_LABEL[group])}
+            <span className="dock-git-count">{rows.length}</span>
+          </div>
+          {rows.map((row) => {
+            const slash = row.path.lastIndexOf('/');
+            const dir = slash < 0 ? '' : row.path.slice(0, slash);
+            const base = row.path.slice(slash + 1);
+            return (
+              <div
+                key={row.key}
+                role="option"
+                aria-selected={selectedKey === row.key}
+                tabIndex={focusKey === row.key ? 0 : -1}
+                data-git-key={row.key}
+                className={`dock-tree-row dock-git-row${selectedKey === row.key ? ' is-selected' : ''}`}
+                title={row.origPath !== '' ? `${row.origPath} → ${row.path}` : row.path}
+                onClick={() => select(row)}
+                onFocus={() => setFocused(row.key)}
+              >
+                <span
+                  className={`dock-letter is-${letterTone(row.letter)}`}
+                  title={gitLetterLabel(t, row.letter)}
+                  aria-label={gitLetterLabel(t, row.letter)}
+                >
+                  {row.letter}
+                </span>
+                {row.origPath !== '' ? (
+                  <span className="dock-tree-name dock-git-rename">
+                    <span className="dock-git-old">{row.origPath}</span>
+                    <ArrowRight size={11} aria-hidden="true" />
+                    <span>{row.path}</span>
+                  </span>
+                ) : (
+                  <>
+                    <span className="dock-tree-name">{base}</span>
+                    {dir !== '' ? <span className="dock-tree-parent">{dir}</span> : null}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    });
 
   return (
     <div className="dock-git">
-      <div className="dock-git-head">
-        <div className="dock-git-id">
-          <span className="dock-git-branch" title={branchLabel}>
+      {single !== null ? (
+        <>
+          <div className="dock-git-head">
+            <RepoIdentity state={single.state} />
+            {refresh}
+          </div>
+          <RepoMeta state={single.state} />
+        </>
+      ) : (
+        <div className="dock-git-head is-multi">
+          <span className="dock-git-branch">
             <GitBranch size={13} aria-hidden="true" />
-            <span className="dock-git-branch-name">{branchLabel}</span>
+            <span className="dock-git-branch-name">{t('dock.git.repos.title', { n: sections.length })}</span>
           </span>
-          {status.head !== '' ? <code className="dock-git-head-hash">{status.head}</code> : null}
+          {refresh}
         </div>
-        {refresh}
-      </div>
-      <div className="dock-git-meta">
-        {status.upstream !== '' ? (
-          <span className="dock-git-upstream" title={t('dock.git.upstream', { name: status.upstream })}>
-            {status.upstream}
-          </span>
-        ) : null}
-        {status.ahead > 0 ? (
-          <span className="dock-git-sync" title={t('dock.git.ahead', { n: status.ahead })}>
-            ↑{status.ahead}
-          </span>
-        ) : null}
-        {status.behind > 0 ? (
-          <span className="dock-git-sync" title={t('dock.git.behind', { n: status.behind })}>
-            ↓{status.behind}
-          </span>
-        ) : null}
-        {status.unborn ? <Badge tone="info" dot={false}>{t('dock.git.unborn')}</Badge> : null}
-        {status.detached ? <Badge tone="warning" dot={false}>{t('dock.git.detachedBadge')}</Badge> : null}
-        {status.operation !== '' ? (
-          <Badge tone="warning" dot={false}>
-            {t('dock.git.operation', { name: status.operation })}
-          </Badge>
-        ) : null}
-      </div>
+      )}
       {error !== null ? (
         <div className="dock-view-banner is-error" role="alert">
           {t('dock.git.error.stale', { message: error })}
         </div>
       ) : null}
-      {status.truncated ? (
+      {truncated ? (
         <div className="dock-view-banner" role="status">
           {t('dock.git.truncated')}
         </div>
@@ -239,59 +282,84 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
       <div ref={listRef} className="dock-git-list" role="listbox" aria-label={t('dock.git.list')} onKeyDown={onKeyDown}>
         {flat.length === 0 ? (
           <EmptyState compact title={flatAll.length === 0 ? t('dock.git.clean') : t('dock.git.filter.empty')} />
+        ) : single !== null ? (
+          renderRows(visible[0]!.groups)
         ) : (
-          GIT_GROUP_ORDER.map((group) => {
-            const rows = visibleGroups![group];
-            if (rows.length === 0) return null;
+          visible.map((section) => {
+            const count = flattenGroups(section.groups).length;
             return (
-              <div key={group} role="group" aria-label={t(GROUP_LABEL[group])} className="dock-git-group">
-                <div className="dock-git-group-title" aria-hidden="true">
-                  {t(GROUP_LABEL[group])}
-                  <span className="dock-git-count">{rows.length}</span>
+              <div key={section.path} role="group" aria-label={section.path} className="dock-git-repo">
+                <div className="dock-git-repo-head">
+                  <span className="dock-git-repo-name" title={section.path}>
+                    {section.path}
+                  </span>
+                  <RepoIdentity state={section.state} compact />
                 </div>
-                {rows.map((row) => {
-                  const slash = row.path.lastIndexOf('/');
-                  const dir = slash < 0 ? '' : row.path.slice(0, slash);
-                  const base = row.path.slice(slash + 1);
-                  return (
-                    <div
-                      key={row.key}
-                      role="option"
-                      aria-selected={selectedKey === row.key}
-                      tabIndex={focusKey === row.key ? 0 : -1}
-                      data-git-key={row.key}
-                      className={`dock-tree-row dock-git-row${selectedKey === row.key ? ' is-selected' : ''}`}
-                      title={row.origPath !== '' ? `${row.origPath} → ${row.path}` : row.path}
-                      onClick={() => select(row)}
-                      onFocus={() => setFocused(row.key)}
-                    >
-                      <span
-                        className={`dock-letter is-${letterTone(row.letter)}`}
-                        title={gitLetterLabel(t, row.letter)}
-                        aria-label={gitLetterLabel(t, row.letter)}
-                      >
-                        {row.letter}
-                      </span>
-                      {row.origPath !== '' ? (
-                        <span className="dock-tree-name dock-git-rename">
-                          <span className="dock-git-old">{row.origPath}</span>
-                          <ArrowRight size={11} aria-hidden="true" />
-                          <span>{row.path}</span>
-                        </span>
-                      ) : (
-                        <>
-                          <span className="dock-tree-name">{base}</span>
-                          {dir !== '' ? <span className="dock-tree-parent">{dir}</span> : null}
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
+                <RepoMeta state={section.state} compact />
+                {section.error !== '' ? (
+                  <div className="dock-view-banner is-error" role="alert">
+                    {t('dock.git.repos.error', { message: section.error })}
+                  </div>
+                ) : count === 0 ? (
+                  <div className="dock-git-repo-clean">{t('dock.git.clean')}</div>
+                ) : (
+                  renderRows(section.groups)
+                )}
               </div>
             );
           })
         )}
       </div>
+    </div>
+  );
+}
+
+/** Branch name and short HEAD of one repository. */
+function RepoIdentity({ state, compact = false }: { state: GitRepoState; compact?: boolean }) {
+  const t = useT();
+  const branchLabel = state.detached
+    ? t('dock.git.detached')
+    : state.branch !== ''
+      ? state.branch
+      : t('dock.git.noBranch');
+  return (
+    <div className={`dock-git-id${compact ? ' is-compact' : ''}`}>
+      <span className="dock-git-branch" title={branchLabel}>
+        <GitBranch size={compact ? 11 : 13} aria-hidden="true" />
+        <span className="dock-git-branch-name">{branchLabel}</span>
+      </span>
+      {state.head !== '' ? <code className="dock-git-head-hash">{state.head}</code> : null}
+    </div>
+  );
+}
+
+/** Upstream, ahead/behind and the state badges of one repository. */
+function RepoMeta({ state, compact = false }: { state: GitRepoState; compact?: boolean }) {
+  const t = useT();
+  return (
+    <div className={`dock-git-meta${compact ? ' is-compact' : ''}`}>
+      {state.upstream !== '' ? (
+        <span className="dock-git-upstream" title={t('dock.git.upstream', { name: state.upstream })}>
+          {state.upstream}
+        </span>
+      ) : null}
+      {state.ahead > 0 ? (
+        <span className="dock-git-sync" title={t('dock.git.ahead', { n: state.ahead })}>
+          ↑{state.ahead}
+        </span>
+      ) : null}
+      {state.behind > 0 ? (
+        <span className="dock-git-sync" title={t('dock.git.behind', { n: state.behind })}>
+          ↓{state.behind}
+        </span>
+      ) : null}
+      {state.unborn ? <Badge tone="info" dot={false}>{t('dock.git.unborn')}</Badge> : null}
+      {state.detached ? <Badge tone="warning" dot={false}>{t('dock.git.detachedBadge')}</Badge> : null}
+      {state.operation !== '' ? (
+        <Badge tone="warning" dot={false}>
+          {t('dock.git.operation', { name: state.operation })}
+        </Badge>
+      ) : null}
     </div>
   );
 }
