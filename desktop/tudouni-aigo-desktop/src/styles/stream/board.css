@@ -216,7 +216,7 @@
 }
 
 .board-col-title {
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
@@ -352,7 +352,7 @@
    spoken to". Never both at once — see the TSX for the precedence. */
 .board-card-flag {
   flex: none;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 500;
   padding: 1px 7px;
   border-radius: 99px;
@@ -487,7 +487,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   color: var(--fg-muted);
   background: var(--lb-tag);
   border-radius: 5px;
@@ -537,7 +537,7 @@
 }
 
 .board-card .board-card-ctx-pct {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   color: inherit;
   font-variant-numeric: tabular-nums;
 }

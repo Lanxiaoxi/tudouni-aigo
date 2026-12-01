@@ -47,6 +47,14 @@ export const zhPart4: Record<string, string> = {
     '界面本身使用的语言，对所有面板同时生效；运行时输出的内容（通知、审批、工具错误）仍保持其自身语言。',
   'panel.settings.language.en': 'English',
   'panel.settings.language.zh': '中文（简体）',
+  'panel.settings.textSize': '字号',
+  'panel.settings.textSizeDesc':
+    '界面文字的大小。「中」是设计默认值；其余四档在此基础上整体略微缩小或放大，终端也一并生效。',
+  'panel.settings.textSize.xsmall': '更小',
+  'panel.settings.textSize.small': '小',
+  'panel.settings.textSize.medium': '中',
+  'panel.settings.textSize.large': '大',
+  'panel.settings.textSize.xlarge': '更大',
   'panel.settings.notify': '会话通知',
   'panel.settings.notifyDesc':
     '当你正看着别的东西，而某个会话在请求回答、失败或完成时，发送系统通知。',

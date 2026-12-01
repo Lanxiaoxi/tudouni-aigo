@@ -50,7 +50,7 @@ function refineReportText(entries: Entry[]): string {
     .join('\n');
 }
 
-export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNotesRead' | 'setRuntimeInfo' | 'setNotifyEnabled' | 'setStreamSmoothing' | 'setSuggestionsEnabled' | 'setStreamPaces' | 'setClosePolicy' | 'setUiLang' | 'setStartupProblem' | 'setStartupNotice' | 'rememberWorkspace' | 'rememberRemoteWorkspace' | 'rememberModel' | 'pushStderr' | 'countDrop' | 'setSessionProblem' | 'retrySession' | 'retryStartup' | 'quit' | 'applyRuntimeMessage'> {
+export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNotesRead' | 'setRuntimeInfo' | 'setNotifyEnabled' | 'setStreamSmoothing' | 'setSuggestionsEnabled' | 'setStreamPaces' | 'setClosePolicy' | 'setUiLang' | 'setTextSize' | 'setStartupProblem' | 'setStartupNotice' | 'rememberWorkspace' | 'rememberRemoteWorkspace' | 'rememberModel' | 'pushStderr' | 'countDrop' | 'setSessionProblem' | 'retrySession' | 'retryStartup' | 'quit' | 'applyRuntimeMessage'> {
   const { set, get, patch, patchWith, noteSavedSessions, markSavedSessionsPending, activeKeyForSend } = ctx;
   return {
     send(msg) {
@@ -115,6 +115,11 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
 
     setUiLang(lang) {
       set({ uiLang: lang });
+      persistPrefs(get());
+    },
+
+    setTextSize(size) {
+      set({ textSize: size });
       persistPrefs(get());
     },
 

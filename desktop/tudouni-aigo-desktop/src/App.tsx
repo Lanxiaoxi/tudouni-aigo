@@ -15,6 +15,8 @@ import { useInputModality } from '@/hooks/useInputModality';
 import { useSidebarHiddenByCss } from '@/hooks/useLayout';
 import { applySystemTheme, watchSystemTheme } from '@/theme';
 import { injectMapleFonts } from '@/fonts/lazyMaple';
+import { applyTextSize } from '@/textSize';
+import { terminalHosts } from '@/components/dock/terminal/hostManager';
 
 import { TitleBar } from '@/components/chrome/TitleBar';
 import { useT } from '@/i18n/useT';
@@ -114,6 +116,16 @@ export function App() {
     applySystemTheme();
     return watchSystemTheme();
   }, []);
+
+  // The text-size step, from the person's stored preference. Applied here (not
+  // in the settings panel) so it holds on every launch, whether or not the panel
+  // is ever opened. A terminal that is already on screen measured its cell size
+  // at the old font, so it is told to re-read the font and refit.
+  const textSize = useApp((s) => s.textSize);
+  useEffect(() => {
+    applyTextSize(textSize);
+    terminalHosts.refreshAppearance();
+  }, [textSize]);
 
   // The CJK faces of the mono stacks are declared only once a conversation
   // exists to show them: each Maple Mono weight is a ~5.6 MB woff2, and

@@ -281,7 +281,7 @@
 }
 
 .usage-trend-tick {
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   fill: var(--fg-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -344,14 +344,14 @@
 }
 
 .usage-donut-total {
-  font-size: 20px;
+  font-size: calc(20px * var(--text-scale));
   font-weight: 600;
   fill: var(--fg);
   font-variant-numeric: tabular-nums;
 }
 
 .usage-donut-unit {
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   fill: var(--fg-faint);
 }
 

@@ -273,7 +273,7 @@
 }
 
 .tkb-lane-title {
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 600;
   color: var(--fg-muted);
   text-transform: uppercase;
@@ -445,7 +445,7 @@
   height: 18px;
   padding: 0 7px;
   border-radius: var(--radius-xs);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -594,7 +594,7 @@
 .tkb-ask-label {
   display: inline-block;
   margin-right: 4px;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1014,7 +1014,7 @@ button.tkb-attach-name {
   border-radius: var(--radius-xs);
   background: var(--tkb-lane-tone, var(--accent));
   color: var(--fg-on-accent);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -1158,7 +1158,7 @@ button.tkb-attach-name {
 
 .tkb-menu-label {
   padding: 2px var(--space-3) var(--space-1);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1550,7 +1550,7 @@ button.tkb-attach-name {
 
 .tkb-sessions-title {
   margin: 0;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1712,7 +1712,7 @@ button.tkb-attach-name {
 
 .tkb-notes-title {
   margin: 0;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1881,6 +1881,6 @@ button.tkb-attach-name {
   border-radius: var(--radius-xs);
   background: var(--warning-subtle);
   color: var(--warning-text);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   white-space: nowrap;
 }

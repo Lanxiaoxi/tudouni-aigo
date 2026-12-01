@@ -7,6 +7,7 @@ import type { TKey } from '@/i18n';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { LANGUAGES, type Lang } from '@/i18n';
 import { CLOSE_POLICIES, type ClosePolicy } from '@/runtime/windowClose';
+import { TEXT_SIZES, type TextSize } from '@/textSize';
 import {
   clampBaseCps,
   clampMaxCps,
@@ -128,6 +129,8 @@ export function SettingsPanel() {
   const setClosePolicy = useApp((s) => s.setClosePolicy);
   const uiLang = useApp((s) => s.uiLang);
   const setUiLang = useApp((s) => s.setUiLang);
+  const textSize = useApp((s) => s.textSize);
+  const setTextSize = useApp((s) => s.setTextSize);
   // The OS's answer, shown beside the switch rather than acted on silently: when
   // it is on, the switch below does nothing, and a control that appears on while
   // nothing changes is the one thing this panel must not do. See rule 1 in the
@@ -469,6 +472,29 @@ export function SettingsPanel() {
             </div>,
           )}
           {row(
+            t('panel.settings.textSize'),
+            t('panel.settings.textSizeDesc'),
+            <div className="set-choice set-choice-tight" role="radiogroup" aria-label={t('panel.settings.textSize')}>
+              {TEXT_SIZES.map((size) => (
+                <label
+                  key={size}
+                  className="set-choice-item"
+                  role="radio"
+                  aria-checked={textSize === size}
+                  data-state={textSize === size ? 'checked' : 'unchecked'}
+                >
+                  <input
+                    type="radio"
+                    name="ui-text-size"
+                    checked={textSize === size}
+                    onChange={() => setTextSize(size)}
+                  />
+                  <span className="set-choice-text">{t(TEXT_SIZE_LABEL[size])}</span>
+                </label>
+              ))}
+            </div>,
+          )}
+          {row(
             t('panel.settings.notify'),
             t('panel.settings.notifyDesc'),
             <button
@@ -662,6 +688,15 @@ const UI_LANGUAGES: readonly Lang[] = LANGUAGES;
 const LANGUAGE_LABEL: Record<Lang, TKey> = {
   en: 'panel.settings.language.en',
   zh: 'panel.settings.language.zh',
+};
+
+/** The text-size steps' labels. `TKey`-typed, so a renamed key is a compile error. */
+const TEXT_SIZE_LABEL: Record<TextSize, TKey> = {
+  xsmall: 'panel.settings.textSize.xsmall',
+  small: 'panel.settings.textSize.small',
+  medium: 'panel.settings.textSize.medium',
+  large: 'panel.settings.textSize.large',
+  xlarge: 'panel.settings.textSize.xlarge',
 };
 
 /**

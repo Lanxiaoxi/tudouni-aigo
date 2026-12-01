@@ -1600,7 +1600,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xs);
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   line-height: 14px;
 }
 

@@ -70,7 +70,7 @@
   background: var(--bg-elevated);
   color: var(--fg-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   white-space: nowrap;
   flex: none;
 }

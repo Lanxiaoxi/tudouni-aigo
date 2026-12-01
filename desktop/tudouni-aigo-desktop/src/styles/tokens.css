@@ -18,14 +18,24 @@
   --font-mono: "JetBrains Maple Mono", "JetBrains Mono", "Cascadia Mono", "Consolas", "SF Mono", monospace;
   --font-feature-mono: "liga" 1, "calt" 1;  /* JetBrains Mono 连字 */
 
-  /* ---------- 字阶（桌面端固定 px，不做 rem 缩放） ---------- */
-  --text-display: 20px;   /* 空态 / 大数字，mono 600 */
-  --text-h1:      15px;   /* 面板标题，sans 600 */
-  --text-h2:      13px;   /* 区块标题，sans 600 */
-  --text-body:    13px;   /* 正文 / 控件，sans 400 */
-  --text-compact: 12px;   /* 表格、列表、label，sans 400 */
-  --text-caption: 11px;   /* 辅助说明 / badge / tooltip，sans 400 */
-  --text-code:    12.5px; /* 终端、代码、diff、路径，mono 400 */
+  /* ---------- 字阶（桌面端固定 px，不做 rem 缩放） ----------
+     Every size is "base px × --text-scale". The scale is the one knob behind
+     the Settings "Text size" row: 1 is Medium (the sizes as designed), and the
+     two other steps sit just either side of it (see the data-text-size rules
+     below). A raw `font-size: Npx` elsewhere must be written the same way
+     (`calc(Npx * var(--text-scale))`), or it will not follow the setting —
+     `tests/text-size.test.ts` holds that line.
+     Note for JS readers: a custom property keeps its `calc()` unevaluated, so
+     `parseFloat(getPropertyValue('--text-code'))` is NaN. Resolve it through an
+     element's computed `font-size` instead (see `xtermView.ts`). */
+  --text-scale: 1;
+  --text-display: calc(20px * var(--text-scale));   /* 空态 / 大数字，mono 600 */
+  --text-h1:      calc(15px * var(--text-scale));   /* 面板标题，sans 600 */
+  --text-h2:      calc(13px * var(--text-scale));   /* 区块标题，sans 600 */
+  --text-body:    calc(13px * var(--text-scale));   /* 正文 / 控件，sans 400 */
+  --text-compact: calc(12px * var(--text-scale));   /* 表格、列表、label，sans 400 */
+  --text-caption: calc(11px * var(--text-scale));   /* 辅助说明 / badge / tooltip，sans 400 */
+  --text-code:    calc(12.5px * var(--text-scale)); /* 终端、代码、diff、路径，mono 400 */
 
   --leading-tight: 1.3;
   --leading-body:  1.55;
@@ -122,6 +132,25 @@
   --z-toast:    540;
   --z-shell:    550;   /* 标题栏 / 窗口按钮：任何遮罩之上，tooltip 之下 */
   --z-tooltip:  600;   /* 永远最顶 */
+}
+
+/* ============================================================
+   Text size (Settings → Text size). Medium is the unmarked default: the
+   sizes above, exactly as designed. The other four steps stay close to it,
+   0.08 apart (about one px per step on body text), so layouts built around
+   fixed heights do not have to give. Set by `src/textSize.ts`.
+   ============================================================ */
+:root[data-text-size='xsmall'] {
+  --text-scale: 0.84;
+}
+:root[data-text-size='small'] {
+  --text-scale: 0.92;
+}
+:root[data-text-size='large'] {
+  --text-scale: 1.08;
+}
+:root[data-text-size='xlarge'] {
+  --text-scale: 1.16;
 }
 
 /* ============================================================

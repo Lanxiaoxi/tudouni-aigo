@@ -1859,6 +1859,14 @@ export const en = {
     'The words of the interface itself. Applies to every panel at once; what the runtime writes (notices, approvals, tool errors) stays in its own language.',
   'panel.settings.language.en': 'English',
   'panel.settings.language.zh': '中文（简体）',
+  'panel.settings.textSize': 'Text size',
+  'panel.settings.textSizeDesc':
+    'How large the interface text is. Medium is the designed size; the other four move every size a little either way, terminals included.',
+  'panel.settings.textSize.xsmall': 'Smaller',
+  'panel.settings.textSize.small': 'Small',
+  'panel.settings.textSize.medium': 'Medium',
+  'panel.settings.textSize.large': 'Large',
+  'panel.settings.textSize.xlarge': 'Larger',
   'panel.settings.notify': 'Session notifications',
   'panel.settings.notifyDesc':
     'A system notification when a session asks for an answer, fails, or finishes while you are looking at something else.',

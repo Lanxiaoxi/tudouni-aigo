@@ -38,6 +38,7 @@
 import { isHosted, readDesktopData, writeDesktopData } from '@/runtime/tauri';
 import { readClosePolicy, type ClosePolicy } from '@/runtime/windowClose';
 import type { Lang } from '@/i18n';
+import { DEFAULT_TEXT_SIZE, readTextSize, type TextSize } from '@/textSize';
 import { readNotifyEnabled } from '@/runtime/notify';
 import {
   clampBaseCps,
@@ -126,6 +127,13 @@ export interface DesktopData {
    */
   uiLang: Lang;
   /**
+   * The interface's text size (`textSize.ts`): Small / Medium / Large around
+   * the designed sizes. A reading preference like `uiLang`, so it follows the
+   * person rather than the window. Medium is the designed size and the default,
+   * which is also what a record that predates the field gets.
+   */
+  textSize: TextSize;
+  /**
    * Task templates and their run links. The runtime has no Task entity and
    * the protocol gains nothing; these are front-end facts, now in a place
    * that can be read, diffed and backed up instead of an opaque leveldb.
@@ -181,6 +189,7 @@ export function emptyDesktopData(): DesktopData {
     closePolicy: 'ask',
     // English, the only catalogue with content today — see the field's doc.
     uiLang: 'en',
+    textSize: DEFAULT_TEXT_SIZE,
     tasks: [],
     taskRuns: [],
     modelMemory: {},
@@ -306,6 +315,7 @@ function extract(s: AppStore): DesktopData {
     streamMaxCps: s.streamMaxCps,
     closePolicy: s.closePolicy,
     uiLang: s.uiLang,
+    textSize: s.textSize,
     // Without the retired `kind` / `status` (todos became Tickets): an
     // older record that still carries them is rewritten without.
     tasks: s.tasks.map(forDisk),
@@ -455,6 +465,7 @@ function validate(raw: Record<string, unknown> | null | undefined): DesktopData 
     // record predates the field (or a hand edit produced a value the build
     // cannot render), and English is the one catalogue that always exists.
     uiLang: raw.uiLang === 'zh' || raw.uiLang === 'en' ? raw.uiLang : 'en',
+    textSize: readTextSize(raw.textSize),
     tasks: Array.isArray(raw.tasks)
       ? raw.tasks.filter(isValidTask).filter((task) => !isLegacyTodo(task)).map(forDisk)
       : empty.tasks,

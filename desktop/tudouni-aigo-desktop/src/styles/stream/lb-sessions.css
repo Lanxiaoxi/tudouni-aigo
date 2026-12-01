@@ -101,7 +101,7 @@
   padding: 0;
   border: none;
   background: none;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--text-scale));
   color: var(--fg);
 }
 
@@ -132,7 +132,7 @@ html[data-input-mode='keyboard'] .lb-session-search-input:focus-visible {
    takes it, ellipsised, because a wrapped snippet is the third line the rail's
    rows do not have. */
 .lb-session-snippet {
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   color: var(--fg-secondary);
 }
 
@@ -140,7 +140,7 @@ html[data-input-mode='keyboard'] .lb-session-search-input:focus-visible {
    first. */
 .lb-note-hint {
   margin-top: 2px;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   color: var(--fg-muted);
 }
 
@@ -342,7 +342,7 @@ html[data-input-mode='keyboard'] .lb-session-search-input:focus-visible {
   padding: 0;
   border: none;
   background: none;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--text-scale));
   color: var(--fg);
 }
 
@@ -370,7 +370,7 @@ html[data-input-mode='keyboard'] .lb-workbench-input:focus-visible {
   background: var(--bg-card);
   color: var(--fg-muted);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: calc(9.5px * var(--text-scale));
   line-height: 1.4;
 }
 
@@ -390,7 +390,7 @@ html[data-input-mode='keyboard'] .lb-workbench-input:focus-visible {
    play, one step quieter — inside the drawer the rows are the subject. */
 .lb-workbench-group-label {
   padding: 7px 8px 2px;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   letter-spacing: 0.02em;
   color: var(--fg-muted);
@@ -418,7 +418,7 @@ html[data-input-mode='keyboard'] .lb-workbench-input:focus-visible {
   border-radius: 8px;
   background: transparent;
   color: var(--fg-secondary);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   text-align: left;
   cursor: pointer;
   opacity: 0;
@@ -493,7 +493,7 @@ html[data-input-mode='keyboard'] .lb-workbench-input:focus-visible {
   background: var(--accent-subtle);
   color: var(--accent-text);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
@@ -508,7 +508,7 @@ html[data-input-mode='keyboard'] .lb-workbench-input:focus-visible {
 
 .lb-workbench-empty {
   padding: 10px 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   color: var(--fg-muted);
 }
 
@@ -568,7 +568,7 @@ html[data-input-mode='keyboard'] .lb-workbench-input:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--fg);
@@ -720,7 +720,7 @@ html[data-input-mode='keyboard'] .lb-workbench-input:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--fg);

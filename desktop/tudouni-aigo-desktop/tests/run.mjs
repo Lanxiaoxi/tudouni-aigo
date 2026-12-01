@@ -58,6 +58,11 @@ const SUITES = [
   // file is not an empty one, and a store change before the file read lands
   // must not deliver the empty shelf over the person's data.
   'desktop-data.test.ts',
+  // The text-size setting: every font size in the stylesheets goes through the
+  // one scale, the two non-default steps sit either side of 1, and an unknown
+  // stored value is Medium. A raw `font-size: Npx` is invisible until someone
+  // switches the setting and finds one label that did not move.
+  'text-size.test.ts',
   // The poll loop that keeps a running job's or delegation's `seconds` moving.
   // It used to check the throttle floor where the snapshot lands — a check that
   // can never pass, because the answer lands a few dozen milliseconds after the

@@ -23,7 +23,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   color: var(--fg-muted);
   flex: none;
 }

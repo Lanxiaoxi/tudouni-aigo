@@ -34,7 +34,7 @@
    section names compete with the facts under them; at this size the count at
    the row's end is the thing that stands out, which is what it is for. */
 .sb-block-head .sbh-title {
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--fg-muted);

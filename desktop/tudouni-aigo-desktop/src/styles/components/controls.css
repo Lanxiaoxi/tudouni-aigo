@@ -393,7 +393,7 @@ table.table td.mono {
   background: var(--bg-muted);
   color: var(--fg-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   flex: none;

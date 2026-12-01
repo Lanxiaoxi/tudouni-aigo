@@ -532,6 +532,20 @@ export class TerminalHostManager {
     };
   }
 
+  /**
+   * The app's look changed under the terminals (the text size): every terminal
+   * that is on screen re-reads its font and colours and refits, so the grid the
+   * host knows matches what is drawn. Terminals that are not shown pick the
+   * change up in `mount`.
+   */
+  refreshAppearance(): void {
+    for (const entry of this.entries.values()) {
+      if (entry.disposed || entry.slot === null) continue;
+      entry.view.refreshTheme();
+      this.refitEntry(entry);
+    }
+  }
+
   /** The slot changed size: refit and, when the grid changed, tell the host. */
   refit(workspaceId: string, id: string): void {
     const entry = this.entries.get(keyOf(workspaceId, id));

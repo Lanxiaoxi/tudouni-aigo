@@ -220,6 +220,16 @@
   background: var(--accent-subtle);
 }
 
+/* Five segments (text size) in the row's control column: tighter gaps and
+   padding keep the row from taking the description's width. */
+.set-choice-tight {
+  gap: var(--space-1);
+}
+
+.set-choice-tight .set-choice-item {
+  padding: 4px 8px;
+}
+
 .set-choice-text {
   font-size: var(--text-compact);
   line-height: var(--leading-tight);
@@ -342,7 +352,7 @@
   border-radius: var(--radius-xs);
   background: var(--warning-subtle);
   color: var(--warning-text);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   letter-spacing: 0;
 }

@@ -8,7 +8,7 @@
   padding: 0 6px;
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 600;
   letter-spacing: var(--tracking-label);
 }
@@ -399,7 +399,7 @@
 
 .qnav-num {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
 }
 
 /* A question's option is the thing being asked about, not a menu entry: an

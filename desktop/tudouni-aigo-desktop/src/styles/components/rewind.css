@@ -55,7 +55,7 @@
   flex: none;
   border-radius: 50%;
   border: 1px solid var(--border-strong);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -176,7 +176,7 @@
 
 .rw-host-tag {
   flex: none;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   padding: 1px var(--space-1);
   border-radius: var(--radius-xs);
   border: 1px dashed var(--warning-border);

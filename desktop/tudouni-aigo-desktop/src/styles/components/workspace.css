@@ -600,7 +600,7 @@
    three words is on hover rather than in the card. */
 .wm-conf {
   flex: none;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;

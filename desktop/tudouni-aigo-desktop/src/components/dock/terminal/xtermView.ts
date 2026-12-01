@@ -56,15 +56,27 @@ export function readTerminalTheme(root: Element = document.documentElement): ITh
   return theme;
 }
 
-function readFont(): { fontFamily: string | undefined; fontSize: number } {
-  const style = getComputedStyle(document.documentElement);
-  const family = style.getPropertyValue('--font-mono').trim();
-  const size = Number.parseFloat(style.getPropertyValue('--text-code'));
+/**
+ * The terminal's font, resolved from the tokens at the moment of the call.
+ *
+ * `--text-code` is a `calc()` of the text-size scale, and a custom property
+ * keeps its `calc()` unevaluated, so parsing the token's own value yields NaN.
+ * A probe element that uses it as `font-size` makes the engine do the
+ * arithmetic, and its computed `font-size` is a plain pixel length.
+ */
+export function readTerminalFont(): { fontFamily: string | undefined; fontSize: number } {
+  const root = document.documentElement;
+  const family = getComputedStyle(root).getPropertyValue('--font-mono').trim();
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;font-size:var(--text-code)';
+  root.appendChild(probe);
+  const size = Number.parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
   return { fontFamily: family === '' ? undefined : family, fontSize: Number.isFinite(size) ? size : 13 };
 }
 
 export const createXtermView: ViewFactory = ({ cols, rows, onData }) => {
-  const font = readFont();
+  const font = readTerminalFont();
   const term = new Terminal({
     cols,
     rows,
@@ -128,6 +140,10 @@ export const createXtermView: ViewFactory = ({ cols, rows, onData }) => {
     },
     refreshTheme() {
       term.options.theme = readTerminalTheme();
+      // Called on every mount, which is also how a text-size change reaches a
+      // terminal that is shown again. Assigning an unchanged size is a no-op.
+      const { fontSize } = readTerminalFont();
+      if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize;
     },
     dispose() {
       container.remove();

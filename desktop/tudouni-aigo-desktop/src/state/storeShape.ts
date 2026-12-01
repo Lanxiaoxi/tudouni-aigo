@@ -11,6 +11,7 @@ import { type Deliverable, type LearnScope } from '@/learn/template';
 import { type RunScope, type Task, type TaskRunLink, type TaskRunOutcome } from '@/task/tasks';
 import { type ClosePolicy } from '@/runtime/windowClose';
 import type { Lang } from '@/i18n';
+import type { TextSize } from '@/textSize';
 import { type BridgeOptions } from '@/runtime/tauri';
 import { type PastedPicture } from '@/runtime/paste';
 import { type ConfigSyncChoice } from '@/state/configSync';
@@ -654,6 +655,12 @@ export interface AppStore {
    * value is safe at any point in the translation's progress.
    */
   uiLang: Lang;
+  /**
+   * The interface's text size step. Persisted with the person's data like
+   * `uiLang`; applied to the document by `App` (`textSize.ts`), nothing is sent
+   * to the runtime.
+   */
+  textSize: TextSize;
 
   /* ---------------- tasks (the desktop's own templates) ---------------- */
   /**
@@ -1087,6 +1094,8 @@ export interface AppStore {
    * open, switches in one frame.
    */
   setUiLang(lang: Lang): void;
+  /** Set the interface's text size and remember it. Applies on the next render. */
+  setTextSize(size: TextSize): void;
 
   /** Record why the runtime could not be started at all, or clear it. */
   setStartupProblem(problem: string | null): void;

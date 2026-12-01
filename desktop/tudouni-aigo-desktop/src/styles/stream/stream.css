@@ -57,7 +57,7 @@
   height: 24px;
   padding: 0 var(--space-2);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   color: var(--fg);
   /* `.input` 的紧凑版（components.css §2）：同样是透明底 + `--border-strong`
      描边 + 圆角，聚焦时换成 accent 描边和 focus ring。这里不套 `.input` 那个
@@ -85,7 +85,7 @@
   min-width: 68px;
   text-align: right;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   color: var(--fg-muted);
 }
 
