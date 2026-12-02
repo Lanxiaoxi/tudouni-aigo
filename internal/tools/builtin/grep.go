@@ -105,10 +105,10 @@ func NewGrep(workspace *tools.Workspace) (tools.Tool, bool) {
 				"正则表达式（Rust regex 方言：不支持反向引用 \\1 和环视 (?=...)，支持 \\p{...} 和内联 (?i)）",
 				tools.MinLength(1)),
 			"path": tools.StringSchema(
-				"从哪个目录开始搜（相对于工作区），默认为工作区根目录",
+				"从哪个目录开始搜（相对于工作区），默认为工作区根目录；也可以是单个文件，只在这个文件里搜",
 				tools.Default("."), tools.MinLength(1)),
 			"include": tools.StringSchema(
-				"只搜文件名匹配这个 glob 的文件，例如 *.py；按文件名匹配、任意深度都算。留空表示不限",
+				"只搜文件名匹配这个 glob 的文件，例如 *.py；按文件名匹配、任意深度都算。留空表示不限。path 是单个文件时不起作用",
 				tools.Default("")),
 			"ignore_case": tools.BoolSchema(
 				"是否忽略大小写", tools.Default(false)),
@@ -163,11 +163,20 @@ func grep(turn context.Context, workspace *tools.Workspace, binary, pattern, sea
 		// Escaping the workspace is a hard refusal, not a search result.
 		return "路径越界，搜不了：" + searchPath
 	}
-	if info, statErr := os.Stat(root); statErr != nil || !info.IsDir() {
-		if statErr != nil {
-			return "路径不存在：" + searchPath
-		}
-		return "不是目录：" + searchPath + "（这个工具只搜目录；要读单个文件用 read_file）"
+	info, statErr := os.Stat(root)
+	if statErr != nil {
+		return "路径不存在：" + searchPath
+	}
+	// A single file is searched as asked. Refusing it used to cost a round trip
+	// (674 times across the logged sessions) for a request ripgrep answers
+	// directly, and "which lines of this file match" is exactly what lets the
+	// next read_file be a range instead of the whole file.
+	//
+	// include is dropped for a file: ripgrep does not apply -g to a path named
+	// on the command line, so passing it would look like a filter while
+	// filtering nothing.
+	if !info.IsDir() {
+		include = ""
 	}
 
 	argv := buildGrepArgv(binary, root, pattern, include, ignoreCase)
