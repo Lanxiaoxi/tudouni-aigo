@@ -230,10 +230,10 @@ func validateValue(schema map[string]any, value any, path string) (any, error) {
 			return nil, fmt.Errorf("%s: expected an integer, got %s", path, typeNameOf(value))
 		}
 		if minimum, ok := intOption(schema["minimum"]); ok && number < minimum {
-			return nil, fmt.Errorf("%s: must be >= %d (it is %d)", path, minimum, number)
+			return nil, &RangeError{Path: path, Limit: minimum, Value: number}
 		}
 		if maximum, ok := intOption(schema["maximum"]); ok && number > maximum {
-			return nil, fmt.Errorf("%s: must be <= %d (it is %d)", path, maximum, number)
+			return nil, &RangeError{Path: path, Limit: maximum, Value: number, Above: true}
 		}
 		return number, nil
 
@@ -270,6 +270,26 @@ func validateValue(schema map[string]any, value any, path string) (any, error) {
 	default:
 		return value, nil
 	}
+}
+
+// RangeError is an integer outside its schema bounds.
+//
+// It is a type rather than a formatted string so a tool can attach advice to
+// one specific argument going over its maximum (see Tool.OverMaximumHint)
+// without parsing the message. The text is unchanged from the plain error it
+// replaced, because logs and tests already match on it.
+type RangeError struct {
+	Path  string
+	Limit int
+	Value int
+	Above bool
+}
+
+func (e *RangeError) Error() string {
+	if e.Above {
+		return fmt.Sprintf("%s: must be <= %d (it is %d)", e.Path, e.Limit, e.Value)
+	}
+	return fmt.Sprintf("%s: must be >= %d (it is %d)", e.Path, e.Limit, e.Value)
 }
 
 func coerceInt(value any) (int, bool) {

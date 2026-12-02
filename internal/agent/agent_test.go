@@ -604,6 +604,47 @@ func TestInconsistentArgumentsAreReportedAsInvalid(t *testing.T) {
 	}
 }
 
+// An over-maximum value is still refused (nothing runs), and the refusal carries
+// the tool's advice on how to get what the model was after.
+func TestAnOverMaximumRefusalCarriesTheToolsHint(t *testing.T) {
+	chat := &fakeModel{script: []model.ModelResponse{
+		toolCallResponse("call_1", "slow", `{"timeout_seconds":600}`),
+		textResponse("ok"),
+	}}
+	h := newHarness(t, chat, security.AlwaysAllow)
+	ran := false
+	if err := h.tools.Register(tools.Tool{
+		Name: "slow",
+		Risk: security.RiskLow,
+		Schema: tools.ObjectSchema(map[string]any{
+			"timeout_seconds": tools.IntSchema("t", tools.Maximum(300)),
+		}),
+		OverMaximumHint: map[string]string{"timeout_seconds": "run it in the background"},
+		Handler: func(context.Context, map[string]any) (tools.Result, error) {
+			ran = true
+			return tools.TextResult("done"), nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.agent.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if ran {
+		t.Fatal("an over-maximum call ran; the hint must not turn a refusal into a clamp")
+	}
+	var text string
+	for _, message := range h.session.Messages {
+		if role, _ := message["role"].(string); role == "tool" {
+			text, _ = message["content"].(string)
+		}
+	}
+	if !strings.Contains(text, "must be <= 300 (it is 600)") || !strings.Contains(text, "run it in the background") {
+		t.Fatalf("the refusal lost the limit or the hint: %q", text)
+	}
+}
+
 func lastStopReason(events []map[string]any) string {
 	for index := len(events) - 1; index >= 0; index-- {
 		if events[index]["kind"] == "run_finished" {

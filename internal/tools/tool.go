@@ -24,6 +24,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -136,6 +137,26 @@ type Tool struct {
 	// CommandParam names the argument holding a command line, when there is one.
 	// Only prefix rules care about it.
 	CommandParam string
+	// OverMaximumHint is advice appended to the invalid-arguments refusal when
+	// the named top-level integer argument is above its schema maximum.
+	//
+	// It exists for wait-style arguments (timeout_seconds): a model asking for
+	// 600 seconds usually knows the command is slow, and the generic "must be
+	// <= 300" only tells it to shrink the number — which for a really slow
+	// command means waiting out the cap and failing anyway. The refusal itself
+	// stays: clamping would silently run a different call than the one asked
+	// for. It lives here rather than in the schema because the schema is sent
+	// to providers verbatim, and an unknown keyword there is a 400 risk.
+	OverMaximumHint map[string]string
+}
+
+// ArgumentHint returns the advice registered for err, or "".
+func (t Tool) ArgumentHint(err error) string {
+	var rangeErr *RangeError
+	if len(t.OverMaximumHint) == 0 || !errors.As(err, &rangeErr) || !rangeErr.Above {
+		return ""
+	}
+	return t.OverMaximumHint[rangeErr.Path]
 }
 
 // Parameters returns the schema, or an object schema with no properties.

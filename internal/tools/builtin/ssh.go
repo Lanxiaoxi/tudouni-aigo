@@ -258,6 +258,12 @@ func newSSHRead(manager *sshlib.Manager) tools.Tool {
 			"它一次最多返回 16KB，超出会截断并标 `truncated: true`，接着读就能拿剩下的。\n" +
 			"**它不判断命令是否跑完**：请让命令自己发出信号，例如 `cmd; echo __DONE_$?__`，读到标记即完成。",
 		Risk: security.RiskLow,
+		// Waiting longer is done by reading again, not by a bigger number: the
+		// output stays in the session buffer between reads.
+		OverMaximumHint: map[string]string{"timeout_seconds": fmt.Sprintf(
+			"timeout_seconds 最多 %d 秒。命令要跑更久就多调几次 ssh_read，每次等 %d 秒以内；"+
+				"两次之间输出不会丢，都留在会话缓冲里。",
+			sshlib.MaxReadTimeoutSeconds, sshlib.MaxReadTimeoutSeconds)},
 		Schema: tools.ObjectSchema(map[string]any{
 			"session_id": tools.StringSchema("ssh_connect 返回的会话 id", tools.MinLength(1)),
 			"timeout_seconds": tools.IntSchema(

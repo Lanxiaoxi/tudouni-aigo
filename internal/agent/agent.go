@@ -1458,7 +1458,11 @@ func (a *Agent) approve(item *prepared) {
 	// invalid arguments rather than as the tool failing to run — the model can fix
 	// the first and cannot fix the second.
 	if _, err := tools.Validate(item.tool.Parameters(), item.arguments); err != nil {
-		*item = failPrepared(*item, statusInvalidArgs, "参数不合法："+err.Error())
+		text := "参数不合法：" + err.Error()
+		if hint := item.tool.ArgumentHint(err); hint != "" {
+			text += "\n" + hint
+		}
+		*item = failPrepared(*item, statusInvalidArgs, text)
 	}
 }
 

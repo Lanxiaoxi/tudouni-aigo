@@ -56,10 +56,24 @@ func NewShell(workspace *tools.Workspace, hasJobs, hasFetch, hasSearch bool) too
 		}
 	}
 
+	// A timeout above the cap is refused, not clamped: in the logged sessions a
+	// model asking for 600-900 s was usually right that the command is slow
+	// (`go test ./...` takes ~6.5 minutes here), and clamping would make it wait
+	// out 300 s and fail. The hint points at the way out instead of only at a
+	// smaller number. shell_background is named only when it is registered.
+	overMax := fmt.Sprintf("timeout_seconds 最多 %d 秒。能在 %d 秒内跑完的命令，把 timeout_seconds 改到 %d 以内重试即可",
+		MAX_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS)
+	if hasJobs {
+		overMax += "；要跑得更久的，用 shell_background 起它，再用 job_output 收结果。"
+	} else {
+		overMax += "；要跑得更久的，拆成几条命令分别执行。"
+	}
+
 	return tools.Tool{
-		Name:        "shell",
-		Description: desc,
-		Risk:        security.RiskHigh,
+		Name:            "shell",
+		Description:     desc,
+		Risk:            security.RiskHigh,
+		OverMaximumHint: map[string]string{"timeout_seconds": overMax},
 		Schema: tools.ObjectSchema(map[string]any{
 			"command": tools.StringSchema("要执行的命令", tools.MinLength(1)),
 			"timeout_seconds": tools.IntSchema(

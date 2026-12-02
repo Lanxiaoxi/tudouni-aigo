@@ -51,6 +51,41 @@ func TestSchemaAppliesDefaults(t *testing.T) {
 	}
 }
 
+// The range error keeps its old wording (logs and analysis match on it) and is
+// typed, so a tool can attach advice to one argument going over its maximum.
+func TestRangeErrorKeepsItsWordingAndCarriesTheArgument(t *testing.T) {
+	schema := ObjectSchema(map[string]any{
+		"timeout_seconds": IntSchema("t", Minimum(1), Maximum(300)),
+	})
+	_, err := Validate(schema, map[string]any{"timeout_seconds": 600})
+	if err == nil || err.Error() != "timeout_seconds: must be <= 300 (it is 600)" {
+		t.Fatalf("err = %v, want the unchanged must-be-<= wording", err)
+	}
+	tool := Tool{OverMaximumHint: map[string]string{"timeout_seconds": "use the background"}}
+	if got := tool.ArgumentHint(err); got != "use the background" {
+		t.Fatalf("hint = %q, want the one registered for timeout_seconds", got)
+	}
+
+	// Below the minimum is a different mistake; the over-maximum advice must not fire.
+	_, err = Validate(schema, map[string]any{"timeout_seconds": 0})
+	if err == nil || !strings.Contains(err.Error(), "must be >= 1") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := tool.ArgumentHint(err); got != "" {
+		t.Fatalf("an under-minimum value got the over-maximum hint %q", got)
+	}
+
+	// Another argument's error, and a tool without hints, get nothing.
+	other := Tool{OverMaximumHint: map[string]string{"wait_seconds": "x"}}
+	_, err = Validate(schema, map[string]any{"timeout_seconds": 600})
+	if got := other.ArgumentHint(err); got != "" {
+		t.Fatalf("a hint for a different argument fired: %q", got)
+	}
+	if got := (Tool{}).ArgumentHint(err); got != "" {
+		t.Fatalf("a tool without hints returned %q", got)
+	}
+}
+
 func TestRegistrationEnforcesTheTwoInvariants(t *testing.T) {
 	registry := NewRegistry()
 
