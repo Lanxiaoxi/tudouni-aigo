@@ -521,7 +521,10 @@ func extractResponsesUsage(raw any) *TokenUsage {
 		CompletionTokens: intOf(block["output_tokens"]),
 	}
 	if details, ok := block["input_tokens_details"].(map[string]any); ok {
-		usage.CachedTokens = intOf(details["cached_tokens"])
+		if raw, present := details["cached_tokens"]; present {
+			usage.CachedTokens = intOf(raw)
+			usage.CacheReported = true
+		}
 	}
 	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.CachedTokens == 0 {
 		return nil

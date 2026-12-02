@@ -175,6 +175,115 @@ func TestLinesAreNumberedTheWayGrepNumbersThem(t *testing.T) {
 	}
 }
 
+// A whole read records the file's line count on the audit, counted the way a
+// ranged read counts it, while the text stays the file's own bytes.
+func TestAWholeReadRecordsTotalLines(t *testing.T) {
+	for _, c := range []struct {
+		body string
+		want int
+	}{{"one\ntwo\nthree\n", 3}, {"one\r\ntwo", 2}, {"", 0}} {
+		_, tool := newReadWorkspace(t, "a.txt", c.body)
+		validated, err := tools.Validate(tool.Parameters(), map[string]any{"path": "a.txt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := tool.Execute(context.Background(), validated)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Text != c.body {
+			t.Fatalf("a whole read changed the bytes: %q", result.Text)
+		}
+		if result.Audit["total_lines"] != c.want {
+			t.Errorf("%q: total_lines = %v, want %d", c.body, result.Audit["total_lines"], c.want)
+		}
+	}
+}
+
+// tail_lines reads the end without knowing the length, and comes back as an
+// ordinary interval: same header, same audit as start_line would give.
+func TestTailLinesReadsTheEnd(t *testing.T) {
+	_, tool := newReadWorkspace(t, "a.log", "l1\nl2\nl3\nl4\nl5\n")
+
+	got := call(t, tool, map[string]any{"path": "a.log", "tail_lines": 2})
+	if !strings.Contains(got, "第 4-5 行（共 5 行）") || !strings.HasSuffix(got, "l4\nl5\n") {
+		t.Fatalf("the tail is not lines 4-5 with a header:\n%q", got)
+	}
+	if strings.Contains(got, "l3") {
+		t.Fatalf("the tail returned more than asked:\n%q", got)
+	}
+
+	// Asking for more lines than the file has returns the whole file as a range.
+	got = call(t, tool, map[string]any{"path": "a.log", "tail_lines": 50})
+	if !strings.Contains(got, "第 1-5 行（共 5 行）") {
+		t.Fatalf("an oversized tail was not clamped to the file:\n%q", got)
+	}
+
+	// A file without a trailing newline still counts its last line.
+	_, tool = newReadWorkspace(t, "b.log", "a\nb\nc")
+	got = call(t, tool, map[string]any{"path": "b.log", "tail_lines": 1})
+	if !strings.Contains(got, "第 3-3 行（共 3 行）") || !strings.HasSuffix(got, "c") {
+		t.Fatalf("the unterminated last line was miscounted:\n%q", got)
+	}
+}
+
+// tail_lines cannot be combined with bounds or outline: two answers to one
+// question would leave the model guessing which one it got.
+func TestTailLinesIsExclusive(t *testing.T) {
+	_, tool := newReadWorkspace(t, "a.log", "l1\nl2\n")
+	for _, extra := range []map[string]any{
+		{"start_line": 1}, {"end_line": 2}, {"outline": true},
+	} {
+		args := map[string]any{"path": "a.log", "tail_lines": 1}
+		for k, v := range extra {
+			args[k] = v
+		}
+		if got := call(t, tool, args); !strings.Contains(got, "不能同时用") {
+			t.Errorf("tail_lines with %v was not refused:\n%q", extra, got)
+		}
+	}
+}
+
+func listTool(t *testing.T, workspace *tools.Workspace) tools.Tool {
+	t.Helper()
+	for _, tool := range NewFileTools(workspace) {
+		if tool.Name == "list_files" {
+			return tool
+		}
+	}
+	t.Fatal("list_files is not registered")
+	return tools.Tool{}
+}
+
+// details=true adds type, size and time; the default stays names only, byte
+// for byte, so the cheap call and old sessions are unchanged.
+func TestListFilesDetails(t *testing.T) {
+	workspace, _ := newReadWorkspace(t, "a.txt", strings.Repeat("x", 2048))
+	if err := os.Mkdir(filepath.Join(workspace.Root(), "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tool := listTool(t, workspace)
+
+	plain := call(t, tool, map[string]any{"path": "."})
+	if plain != "a.txt\nsub" {
+		t.Fatalf("the default listing changed shape: %q", plain)
+	}
+
+	detailed := call(t, tool, map[string]any{"path": ".", "details": true})
+	lines := strings.Split(detailed, "\n")
+	if len(lines) != 2 {
+		t.Fatalf("want one line per entry, got:\n%s", detailed)
+	}
+	file := strings.Split(lines[0], "\t")
+	if len(file) != 3 || file[0] != "a.txt" || file[1] != "2KB" || len(file[2]) != len("2006-01-02 15:04") {
+		t.Errorf("the file line is not name<TAB>size<TAB>time: %q", lines[0])
+	}
+	dir := strings.Split(lines[1], "\t")
+	if len(dir) != 3 || dir[0] != "sub/" || dir[1] != "-" {
+		t.Errorf("the directory line is not marked with / and no size: %q", lines[1])
+	}
+}
+
 // TestBackwardsBoundsAreRefusedInWords: start after end cannot be clamped into
 // anything sensible, so it is named as the mistake it is rather than returning an
 // empty body the model would read as an empty region.

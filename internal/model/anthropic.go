@@ -560,10 +560,13 @@ func extractAnthropicUsage(raw any) *TokenUsage {
 	uncached := intOf(block["input_tokens"])
 	cached := intOf(block["cache_read_input_tokens"])
 	written := intOf(block["cache_creation_input_tokens"])
+	_, readPresent := block["cache_read_input_tokens"]
+	_, writePresent := block["cache_creation_input_tokens"]
 	usage := &TokenUsage{
 		PromptTokens:     uncached + cached + written,
 		CompletionTokens: intOf(block["output_tokens"]),
 		CachedTokens:     cached,
+		CacheReported:    readPresent || writePresent,
 	}
 	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.CachedTokens == 0 {
 		// A usage object with nothing in it is the `message_start` event, whose
@@ -604,6 +607,7 @@ func (a *responseAccumulator) mergeUsage(usage *TokenUsage) {
 	if usage.CachedTokens != 0 {
 		a.usage.CachedTokens = usage.CachedTokens
 	}
+	a.usage.CacheReported = a.usage.CacheReported || usage.CacheReported
 	if usage.CompletionTokens != 0 {
 		a.usage.CompletionTokens = usage.CompletionTokens
 	}

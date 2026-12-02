@@ -127,7 +127,7 @@ func newSSHConnect(manager *sshlib.Manager) tools.Tool {
 				Text: text,
 				Audit: map[string]any{
 					"session_action": "connect",
-					"session_id":     info.ID,
+					"ssh_session_id": info.ID,
 					"alias":          info.Alias,
 					"user":           info.User,
 					"host":           info.HostName,
@@ -196,7 +196,7 @@ func newSSHWrite(manager *sshlib.Manager) tools.Tool {
 					Text: "写入失败：" + err.Error(),
 					Audit: map[string]any{
 						"session_action": "write",
-						"session_id":     id,
+						"ssh_session_id": id,
 						"status":         "error",
 					},
 				}, nil
@@ -217,7 +217,7 @@ func newSSHWrite(manager *sshlib.Manager) tools.Tool {
 				Text: text,
 				Audit: map[string]any{
 					"session_action": "write",
-					"session_id":     id,
+					"ssh_session_id": id,
 					// The bytes that actually went to the host, so "what was
 					// typed on that host" is answerable afterwards. See this
 					// tool's constructor for why nothing else asks about a
@@ -281,7 +281,7 @@ func newSSHRead(manager *sshlib.Manager) tools.Tool {
 					Text: "读取中断：" + err.Error() + "\n（输出没有丢，还在会话缓冲里，再调一次 ssh_read 就能拿到。）",
 					Audit: map[string]any{
 						"session_action": "read",
-						"session_id":     id,
+						"ssh_session_id": id,
 						"status":         "interrupted",
 					},
 				}, nil
@@ -314,7 +314,7 @@ func newSSHClose(manager *sshlib.Manager) tools.Tool {
 					Text: "关闭失败：" + err.Error(),
 					Audit: map[string]any{
 						"session_action": "close",
-						"session_id":     id,
+						"ssh_session_id": id,
 						"status":         "error",
 					},
 				}, nil
@@ -327,7 +327,7 @@ func newSSHClose(manager *sshlib.Manager) tools.Tool {
 				Text: text,
 				Audit: map[string]any{
 					"session_action": "close",
-					"session_id":     id,
+					"ssh_session_id": id,
 					"status":         "ok",
 				},
 			}, nil
@@ -395,7 +395,7 @@ func findSession(manager *sshlib.Manager, id string) (*sshlib.Info, bool) {
 func sshReadAudit(id string, result sshlib.ReadResult) map[string]any {
 	audit := map[string]any{
 		"session_action": "read",
-		"session_id":     id,
+		"ssh_session_id": id,
 		"chars":          len([]rune(result.Output)),
 		"truncated":      result.Truncated,
 		"exited":         result.Exited,

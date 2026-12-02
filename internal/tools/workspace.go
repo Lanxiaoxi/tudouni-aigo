@@ -211,6 +211,20 @@ func (w *Workspace) WriteFile(path, content string) (string, error) {
 
 // ListDir returns the entry names of one directory. One level, no recursion.
 func (w *Workspace) ListDir(path string) ([]string, error) {
+	entries, err := w.ListDirEntries(path)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names, nil
+}
+
+// ListDirEntries is ListDir with the entries themselves, for a caller that
+// also reports type, size or modification time. Same boundary, same errors.
+func (w *Workspace) ListDirEntries(path string) ([]os.DirEntry, error) {
 	target, err := w.SafePath(path)
 	if err != nil {
 		return nil, err
@@ -222,11 +236,7 @@ func (w *Workspace) ListDir(path string) ([]string, error) {
 		}
 		return nil, err
 	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		names = append(names, entry.Name())
-	}
-	return names, nil
+	return entries, nil
 }
 
 // InspectFile resolves a path for a **declaration** and reports what is there.

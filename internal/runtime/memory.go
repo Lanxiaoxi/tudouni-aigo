@@ -213,17 +213,22 @@ func (r *Runtime) recall(trigger string, query memory.Query, limit int) {
 		r.memory.noteProblem("[memory] " + err.Error())
 		return
 	}
-	if len(results) == 0 {
-		return
-	}
-	added := r.memory.add(results, limit)
-	if len(added) == 0 {
-		return
+	var added []string
+	if len(results) > 0 {
+		added = r.memory.add(results, limit)
 	}
 	// Recorded as an event so "why did the model know that" is answerable afterwards.
 	// It is **not** a notice: this happens on many turns and a line in the transcript
 	// every time would be noise. The run id is empty because a turn-start recall runs
 	// before the agent has started one — the same shape `goal_round` has.
+	//
+	// A retrieval that found nothing, or nothing new, is recorded too. It used to
+	// return silently, so every logged recall had returned > 0 and the hit rate
+	// could not be computed from the log: a 100% figure that only meant "misses
+	// leave no trace". `ids` is always a list, empty on a miss.
+	if added == nil {
+		added = []string{}
+	}
 	r.onEvent(audit.Event(audit.KindMemoryRecall, r.SessionIDValue, "", 0, map[string]any{
 		"trigger":  trigger,
 		"ids":      added,

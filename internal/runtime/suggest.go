@@ -118,7 +118,9 @@ func (r *Runtime) recordSuggestionCall(runID string, spent *model.TokenUsage, du
 	}
 	if spent != nil {
 		data["prompt_tokens"] = spent.PromptTokens
-		data["cached_tokens"] = spent.CachedTokens
+		if spent.CacheReported || spent.CachedTokens > 0 {
+			data["cached_tokens"] = spent.CachedTokens
+		}
 		data["miss_tokens"] = spent.MissTokens()
 		data["completion_tokens"] = spent.CompletionTokens
 	}

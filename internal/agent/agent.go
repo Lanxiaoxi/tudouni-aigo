@@ -930,7 +930,11 @@ func (a *Agent) reportAttempt(attempt Attempt) {
 		data["tool_calls"] = len(response.ToolCalls)
 		if response.Usage != nil {
 			data["prompt_tokens"] = response.Usage.PromptTokens
-			data["cached_tokens"] = response.Usage.CachedTokens
+			// Absent rather than 0 when the endpoint said nothing about its
+			// cache: "no hits" and "not reported" are different findings.
+			if response.Usage.CacheReported || response.Usage.CachedTokens > 0 {
+				data["cached_tokens"] = response.Usage.CachedTokens
+			}
 			data["miss_tokens"] = response.Usage.MissTokens()
 			data["completion_tokens"] = response.Usage.CompletionTokens
 		}
@@ -1731,6 +1735,12 @@ func (a *Agent) runOne(ctx context.Context, item *prepared) {
 	a.reportToolResult(item, durationMs, item.status == statusOK)
 }
 
+// reservedEnvelopeKeys are the fields audit.Event writes itself; a tool's audit
+// map must not override them.
+var reservedEnvelopeKeys = map[string]bool{
+	"ts": true, "kind": true, "session_id": true, "run_id": true, "step": true,
+}
+
 func (a *Agent) reportToolResult(item *prepared, durationMs int, ok bool) {
 	data := map[string]any{
 		"tool":        item.call.Name,
@@ -1758,6 +1768,13 @@ func (a *Agent) reportToolResult(item *prepared, durationMs int, ok bool) {
 	// happened), and they are what makes the log worth reading.
 	for key, value := range item.audit {
 		if _, taken := data[key]; taken {
+			continue
+		}
+		// The envelope's own keys are not the tool's to set. audit.Event copies
+		// data over the envelope, and the ssh tools once put their SSH session id
+		// under "session_id": the result was then attributed to "ssh-01" and
+		// written to ssh-01.jsonl, away from its tool_call.
+		if reservedEnvelopeKeys[key] {
 			continue
 		}
 		data[key] = value

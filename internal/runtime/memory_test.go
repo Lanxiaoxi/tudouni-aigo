@@ -100,6 +100,38 @@ func TestMemoryRecallSkipsAnUnrelatedTurn(t *testing.T) {
 	}
 }
 
+// A retrieval that finds nothing is logged too, so the hit rate can be computed
+// from the audit: it used to return silently, and every logged recall had hits.
+func TestMemoryRecallLogsAMiss(t *testing.T) {
+	store := openMemoryForTest(t)
+	publishMemory(t, store, memory.Proposal{
+		Title: "gradle daemon 崩了", Body: "把 daemon 关掉再试。",
+		Triggers: []string{"gradle daemon disappeared"}, Confidence: memory.ConfidenceVerified,
+	})
+	var events []map[string]any
+	value := &Runtime{WorkspaceMemory: store, SessionIDValue: "s-test",
+		OnEventHook: func(record map[string]any) { events = append(events, record) }}
+
+	value.recallForTurn("帮我写一个 README 的目录结构")
+	value.recallForTurn("gradle daemon disappeared again")
+
+	var recalls []map[string]any
+	for _, event := range events {
+		if event["kind"] == "memory_recall" {
+			recalls = append(recalls, event)
+		}
+	}
+	if len(recalls) != 2 {
+		t.Fatalf("got %d memory_recall events, want one for the miss and one for the hit", len(recalls))
+	}
+	if ids, _ := recalls[0]["ids"].([]string); recalls[0]["returned"] != 0 || ids == nil || len(ids) != 0 {
+		t.Errorf("the miss is not recorded as returned=0 with an empty ids list: %v", recalls[0])
+	}
+	if ids, _ := recalls[1]["ids"].([]string); len(ids) != 1 {
+		t.Errorf("the hit does not name the memory: %v", recalls[1])
+	}
+}
+
 // TestMemoryTurnResetDropsThePreviousTurn: one turn's recall must not leak into the next,
 // or a session discussing Android would carry that note for its whole life.
 func TestMemoryTurnResetDropsThePreviousTurn(t *testing.T) {

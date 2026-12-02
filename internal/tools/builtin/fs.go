@@ -69,12 +69,21 @@ func NewFileTools(workspace *tools.Workspace) []tools.Tool {
 	}
 	description := "读取指定文件的内容（按 UTF-8 解码）。不传 start_line / end_line 就是整个文件；传了就只返回那一段" +
 		"（行号从 1 开始，含首含尾，越界会夹到文件边界并说明）。文件不存在、路径指向目录、或超出工作区都会报错。\n" +
-		"看大文件时给区间：grep 已经把行号给了你，只读那一段比整读省得多，也省得绕到 shell 去。\n" +
+		"看大文件时给区间：grep 已经把行号给了你，只读那一段比整读省得多，也省得绕到 shell 去。" +
+		"只要末尾几行（日志、测试输出）就传 tail_lines，不用先知道文件有多长。\n" +
 		outlineGuidance()
 	// No Default on outline: absent has to stay distinguishable from false, for the
 	// same reason the bounds have none. And outline=true is mutually exclusive with
 	// the bounds — see readFile.
 	properties["outline"] = tools.BoolSchema(outlineParameterDescription())
+	// Logs, test output and append-only files are read from the end: in the
+	// logged sessions 104 shell calls inside the workspace used Get-Content
+	// -Tail / head / -TotalCount for exactly this, because read_file could not
+	// say "the last N lines" without knowing the file's length first.
+	properties["tail_lines"] = tools.IntSchema(
+		"只读文件最后这么多行（日志、测试输出这类从末尾看的文件）。返回带行号的区间头，和 start_line 读法一样。"+
+			"与 start_line / end_line、outline 互斥",
+		tools.Minimum(1))
 	return []tools.Tool{
 		{
 			Name: "read_file",
@@ -127,10 +136,15 @@ old_string 在文件里出现多次时，默认拒绝执行并要你把它改得
 		},
 		{
 			Name:        "list_files",
-			Description: "列出目录下的条目名字。只列一层、不递归，也不返回大小、类型或修改时间。要摸清目录结构就逐层调用；目录不存在或路径不是目录会报错。",
-			Risk:        security.RiskLow,
+			Description: "列出目录下的条目名字。只列一层、不递归；要摸清目录结构就逐层调用。" +
+				"默认只返回名字；传 details=true 时每行附上类型（目录名以 / 结尾）、大小和修改时间，" +
+				"想知道哪个文件大、哪个刚改过就用它，不用绕到 shell。目录不存在或路径不是目录会报错。",
+			Risk: security.RiskLow,
 			Schema: tools.ObjectSchema(map[string]any{
 				"path": tools.StringSchema("目录路径（相对于工作区），默认为工作区根目录", tools.MinLength(1), tools.Default(".")),
+				// In the logged sessions 68 shell calls inside the workspace ran
+				// Get-ChildItem only to see Length / LastWriteTime.
+				"details": tools.BoolSchema("true 表示每行附上类型、大小、修改时间；默认 false 只列名字", tools.Default(false)),
 			}),
 			Handler: func(ctx context.Context, args map[string]any) (tools.Result, error) {
 				return listFiles(workspace, args)
@@ -193,6 +207,10 @@ func readFile(workspace *tools.Workspace, args map[string]any) (tools.Result, er
 					"先用 grep 定位要看的行，再带 start_line / end_line 只读那一段。",
 				content.HumanSize(int(info.Size())), content.HumanSize(maxOutlineBytes))), nil
 		}
+		if _, tail := args["tail_lines"]; tail {
+			return tools.TextResult("outline 和 tail_lines 不能同时用：" +
+				"要骨架就只传 outline=true，要末尾几行就只传 tail_lines。这次没有返回内容。"), nil
+		}
 		if hasBounds(args) {
 			return tools.TextResult("outline 和 start_line / end_line 不能同时用：" +
 				"要骨架就只传 outline=true，要读某一段就只传区间。这次没有返回内容。"), nil
@@ -205,6 +223,24 @@ func readFile(workspace *tools.Workspace, args map[string]any) (tools.Result, er
 			return tools.TextResult("不是 UTF-8 文本，读不了：" + path + nonTextHint(path)), nil
 		}
 		return readOutline(path, string(raw)), nil
+	}
+
+	if tail, ok := args["tail_lines"].(int); ok {
+		if hasBounds(args) {
+			return tools.TextResult("tail_lines 和 start_line / end_line 不能同时用：" +
+				"要末尾几行就只传 tail_lines，要某一段就只传区间。这次没有返回内容。"), nil
+		}
+		// The tail is turned into an ordinary interval once the line count is
+		// known, so it gets the same header, clamping and audit as a range read.
+		total, countErr := countFileLines(target)
+		if countErr != nil {
+			return tools.TextResult("无法读取：" + path + "（" + countErr.Error() + "）"), nil
+		}
+		start := total - tail + 1
+		if start < 1 {
+			start = 1
+		}
+		args = map[string]any{"path": path, "start_line": start}
 	}
 
 	if info.Size() > maxWholeReadBytes {
@@ -229,7 +265,14 @@ func readFile(workspace *tools.Workspace, args map[string]any) (tools.Result, er
 
 	text := string(raw)
 	if !hasBounds(args) {
-		return tools.TextResult(text), nil
+		// The text stays the file's own bytes; the line count goes on the audit
+		// only. Without it a whole read logged its size in characters and nothing
+		// else, so "how many whole reads were of big files" had to be guessed
+		// from chars.
+		return tools.Result{
+			Text:  text,
+			Audit: map[string]any{"total_lines": countLinesKeepingEnds(text)},
+		}, nil
 	}
 	return readRange(path, text, args), nil
 }
@@ -482,6 +525,47 @@ func splitLinesKeepingEnds(text string) []string {
 	return lines
 }
 
+// countFileLines counts lines the way splitLinesKeepingEnds does, streaming,
+// so a tail read of a file over the whole-read ceiling holds no more than one
+// block in memory.
+func countFileLines(target string) (int, error) {
+	f, err := os.Open(target)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	buf := make([]byte, 256*1024)
+	total, sawAny, endedWithBreak := 0, false, true
+	for {
+		n, readErr := f.Read(buf)
+		if n > 0 {
+			sawAny = true
+			total += bytes.Count(buf[:n], []byte{'\n'})
+			endedWithBreak = buf[n-1] == '\n'
+		}
+		if readErr != nil {
+			break
+		}
+	}
+	if sawAny && !endedWithBreak {
+		total++
+	}
+	return total, nil
+}
+
+// countLinesKeepingEnds is len(splitLinesKeepingEnds(text)) without building
+// the slice, so a whole read's count agrees with the one a ranged read reports.
+func countLinesKeepingEnds(text string) int {
+	if text == "" {
+		return 0
+	}
+	count := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		count++
+	}
+	return count
+}
+
 // writeFile delegates to the workspace, which enforces both the boundary and the
 // control plane. A refused write is reported as text, not as a thrown error, so the
 // model sees why and can pick another path.
@@ -610,6 +694,9 @@ func listFiles(workspace *tools.Workspace, args map[string]any) (tools.Result, e
 	if path == "" {
 		path = "."
 	}
+	if details, _ := args["details"].(bool); details {
+		return listFilesDetailed(workspace, path)
+	}
 	names, err := workspace.ListDir(path)
 	if err != nil {
 		return tools.TextResult(listFilesError(path, err.Error())), nil
@@ -618,6 +705,37 @@ func listFiles(workspace *tools.Workspace, args map[string]any) (tools.Result, e
 		return tools.TextResult("（空目录）"), nil
 	}
 	return tools.TextResult(strings.Join(names, "\n")), nil
+}
+
+// listFilesDetailed is the details=true form: one entry per line as
+// "name<TAB>size<TAB>modified", directories marked by a trailing "/" and no
+// size. The plain form stays names only, byte for byte, so existing sessions
+// and the cheap default call are unchanged.
+func listFilesDetailed(workspace *tools.Workspace, path string) (tools.Result, error) {
+	entries, err := workspace.ListDirEntries(path)
+	if err != nil {
+		return tools.TextResult(listFilesError(path, err.Error())), nil
+	}
+	if len(entries) == 0 {
+		return tools.TextResult("（空目录）"), nil
+	}
+	lines := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			// Vanished between the listing and the stat: the name is still a fact.
+			lines = append(lines, name+"\t?\t?")
+			continue
+		}
+		modified := info.ModTime().Format("2006-01-02 15:04")
+		if entry.IsDir() {
+			lines = append(lines, name+"/\t-\t"+modified)
+			continue
+		}
+		lines = append(lines, name+"\t"+content.HumanSize(int(info.Size()))+"\t"+modified)
+	}
+	return tools.TextResult(strings.Join(lines, "\n")), nil
 }
 
 func listFilesError(path, msg string) string {

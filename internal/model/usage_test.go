@@ -123,6 +123,36 @@ func TestAZeroedUsageBlockIsUnknownNotFree(t *testing.T) {
 	}
 }
 
+// The cache field's presence is recorded apart from its value: 0 hits and
+// "this endpoint does not report caching" must not look the same.
+func TestCacheReportedFollowsTheFieldsPresence(t *testing.T) {
+	cases := []struct {
+		name     string
+		block    map[string]any
+		reported bool
+		cached   int
+	}{
+		{"absent", map[string]any{"prompt_tokens": 10}, false, 0},
+		{"standard zero", map[string]any{"prompt_tokens": 10,
+			"prompt_tokens_details": map[string]any{"cached_tokens": 0}}, true, 0},
+		{"standard hit", map[string]any{"prompt_tokens": 10,
+			"prompt_tokens_details": map[string]any{"cached_tokens": 8}}, true, 8},
+		{"deepseek spelling", map[string]any{"prompt_tokens": 10, "prompt_cache_hit_tokens": 6}, true, 6},
+		{"standard wins", map[string]any{"prompt_tokens": 10, "prompt_cache_hit_tokens": 6,
+			"prompt_tokens_details": map[string]any{"cached_tokens": 4}}, true, 4},
+	}
+	for _, c := range cases {
+		usage := extractUsage(c.block)
+		if usage == nil {
+			t.Fatalf("%s: usage dropped", c.name)
+		}
+		if usage.CacheReported != c.reported || usage.CachedTokens != c.cached {
+			t.Errorf("%s: got reported=%v cached=%d, want %v %d",
+				c.name, usage.CacheReported, usage.CachedTokens, c.reported, c.cached)
+		}
+	}
+}
+
 // TestATruncatedErrorBodyIsStillValidUTF8: these endpoints answer a bad request in
 // Chinese, so a byte slice at an arbitrary offset lands inside a character about half
 // the time — and the error string travels into the audit and onto the screen.

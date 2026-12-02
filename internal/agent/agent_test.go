@@ -645,6 +645,87 @@ func TestAnOverMaximumRefusalCarriesTheToolsHint(t *testing.T) {
 	}
 }
 
+// A tool's audit fields must not override the envelope. The ssh tools once put
+// their SSH session id under "session_id", and every one of their results was
+// attributed to "ssh-01" and written to ssh-01.jsonl, away from its tool_call.
+func TestAToolsAuditCannotRewriteTheEnvelope(t *testing.T) {
+	chat := &fakeModel{script: []model.ModelResponse{
+		toolCallResponse("call_1", "leaky", `{}`),
+		textResponse("ok"),
+	}}
+	h := newHarness(t, chat, security.AlwaysAllow)
+	if err := h.tools.Register(tools.Tool{
+		Name: "leaky",
+		Risk: security.RiskLow,
+		Handler: func(context.Context, map[string]any) (tools.Result, error) {
+			return tools.Result{Text: "done", Audit: map[string]any{
+				"session_id": "ssh-01", "run_id": "other", "step": 99, "kind": "x", "extra": 1,
+			}}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.agent.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	for _, event := range h.events {
+		if event["kind"] == "tool_result" && event["tool"] == "leaky" {
+			result = event
+		}
+	}
+	if result == nil {
+		t.Fatal("no tool_result was emitted")
+	}
+	if result["session_id"] != "test-session" || result["run_id"] == "other" || result["step"] == 99 {
+		t.Fatalf("the tool's audit rewrote the envelope: %v", result)
+	}
+	if result["extra"] != 1 {
+		t.Fatalf("an ordinary audit field was dropped: %v", result)
+	}
+}
+
+// cached_tokens is written only when the endpoint reported a cache figure, so
+// "no hits" (0) and "not reported" (absent) stay distinguishable in the log.
+func TestCachedTokensAreAbsentWhenNotReported(t *testing.T) {
+	text := "ok"
+	chat := &fakeModel{script: []model.ModelResponse{
+		{Content: &text, Usage: &model.TokenUsage{PromptTokens: 100, CompletionTokens: 5}},
+	}}
+	h := newHarness(t, chat, security.AlwaysAllow)
+	if _, err := h.agent.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range h.events {
+		if event["kind"] != "model_call" {
+			continue
+		}
+		if _, present := event["cached_tokens"]; present {
+			t.Fatalf("cached_tokens was logged for an endpoint that never reported it: %v", event)
+		}
+		if event["prompt_tokens"] != 100 {
+			t.Fatalf("prompt_tokens was lost: %v", event)
+		}
+		return
+	}
+	t.Fatal("no model_call was emitted")
+}
+
+func TestCachedTokensZeroIsKeptWhenReported(t *testing.T) {
+	text := "ok"
+	chat := &fakeModel{script: []model.ModelResponse{
+		{Content: &text, Usage: &model.TokenUsage{PromptTokens: 100, CompletionTokens: 5, CacheReported: true}},
+	}}
+	h := newHarness(t, chat, security.AlwaysAllow)
+	if _, err := h.agent.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	if !hasEventWith(h.events, "model_call", "cached_tokens", 0) {
+		t.Fatal("a reported zero cache figure was not logged as 0")
+	}
+}
+
 func lastStopReason(events []map[string]any) string {
 	for index := len(events) - 1; index >= 0; index-- {
 		if events[index]["kind"] == "run_finished" {

@@ -94,6 +94,11 @@ type TokenUsage struct {
 	PromptTokens     int
 	CachedTokens     int
 	CompletionTokens int
+	// CacheReported says the endpoint sent a cache field at all. Without it a
+	// gateway that never reports caching and a request that genuinely missed
+	// the cache both log cached_tokens=0: across 21,632 logged calls every value
+	// was 0, and the log could not say which of the two it was.
+	CacheReported bool
 }
 
 // MissTokens is the part of the prompt that was not served from cache — including

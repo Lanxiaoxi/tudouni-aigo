@@ -353,7 +353,16 @@ func extractUsage(raw any) *TokenUsage {
 		CompletionTokens: intOf(block["completion_tokens"]),
 	}
 	if details, ok := block["prompt_tokens_details"].(map[string]any); ok {
-		usage.CachedTokens = intOf(details["cached_tokens"])
+		if raw, present := details["cached_tokens"]; present {
+			usage.CachedTokens = intOf(raw)
+			usage.CacheReported = true
+		}
+	}
+	// DeepSeek's documented spelling, read only when the standard one is absent:
+	// a gateway passing DeepSeek through unchanged reports its hits here.
+	if raw, present := block["prompt_cache_hit_tokens"]; present && !usage.CacheReported {
+		usage.CachedTokens = intOf(raw)
+		usage.CacheReported = true
 	}
 	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.CachedTokens == 0 {
 		// A block whose counters are all zero is a gateway that sends the field
