@@ -315,7 +315,7 @@ fn upload_one(
 
 /// `report.pdf` + 2 → `report-2.pdf`. The extension is kept last so the far
 /// runtime's scanner still recognizes the file's kind by name.
-fn count_suffix(name: &str, counter: usize) -> String {
+pub(crate) fn count_suffix(name: &str, counter: usize) -> String {
     match name.rfind('.') {
         // A leading dot is a hidden file, not an extension: `.env` + 2 is
         // `.env-2`, never `-2.env`.

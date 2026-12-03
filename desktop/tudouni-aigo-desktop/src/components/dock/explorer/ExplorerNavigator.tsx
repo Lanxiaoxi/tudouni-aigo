@@ -4,6 +4,7 @@ import {
   ChevronRight,
   CornerDownLeft,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -20,7 +21,7 @@ import {
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import { Tip, EmptyState } from '@/components/ui/kit';
-import { isHosted, openFilePath } from '@/runtime/tauri';
+import { downloadFromWorkspace, isHosted, openFilePath, revealLocalFile, uploadToWorkspace } from '@/runtime/tauri';
 import { copyText } from '@/utils/clipboard';
 import { useWorkspaceUi } from '@/state/workspaceDock/selectors';
 import { ancestorsOf } from '@/state/workspaceDock/dataCache';
@@ -48,6 +49,7 @@ import { useDataState, useGitWhenStale, useHostClient, useWorkspaceCache } from 
 import { attachWorkspaceFile, insertPathIntoComposer, requestTerminalAt } from '../dockActions';
 import { isBool, usePersistedPref } from '../dockPrefs';
 import { beginPathDrag, dragJustEnded } from './dragFile';
+import { registerExplorerDrop, type ExplorerDropTarget } from './explorerDrop';
 import { gitLetterLabel } from '../git/letters';
 
 const SEARCH_DEBOUNCE_MS = 200;
@@ -59,6 +61,15 @@ interface MenuState {
   y: number;
   row: EntryRow;
 }
+
+/** How long a drag rests on a closed folder before it opens (VS Code's feel). */
+const DROP_EXPAND_MS = 600;
+
+/** The line under the tools that reports an upload or a download. */
+type TransferNote =
+  | { kind: 'busy'; text: string }
+  | { kind: 'done'; text: string; reveal?: string }
+  | { kind: 'error'; text: string };
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -93,6 +104,96 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
   const [focused, setFocused] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  /* ---------------- file transfers (OS drop in, download out) ---------------- */
+  const [dropTarget, setDropTarget] = useState<ExplorerDropTarget | null>(null);
+  const [transfer, setTransfer] = useState<TransferNote | null>(null);
+  const isRemote = workspace.remoteWorkspaceId !== null;
+
+  // The latest values the registered handler reads: the registration itself is
+  // per workspace, and re-registering on every render would race the drop.
+  const live = useRef({ cache, id, t, toggleDir, expanded: ui.expandedDirs });
+  live.current = { cache, id, t, toggleDir, expanded: ui.expandedDirs };
+
+  useEffect(() => {
+    let expandTimer: number | null = null;
+    let expandFor: string | null = null;
+    const stopExpand = () => {
+      if (expandTimer !== null) window.clearTimeout(expandTimer);
+      expandTimer = null;
+      expandFor = null;
+    };
+
+    const off = registerExplorerDrop(id, {
+      hover(target) {
+        setDropTarget((current) =>
+          current?.dir === target?.dir && current?.rowPath === target?.rowPath ? current : target,
+        );
+        // Resting on a closed folder opens it, so a deep folder can be reached
+        // in one drag.
+        const folder = target !== null && target.rowPath !== null && target.rowPath === target.dir ? target.dir : null;
+        if (folder === expandFor) return;
+        stopExpand();
+        if (folder === null || live.current.expanded.includes(folder)) return;
+        expandFor = folder;
+        expandTimer = window.setTimeout(() => {
+          live.current.toggleDir(live.current.id, folder, true);
+          expandTimer = null;
+        }, DROP_EXPAND_MS);
+      },
+      drop(target, paths) {
+        stopExpand();
+        setDropTarget(null);
+        void uploadInto(target.dir, paths);
+      },
+    });
+    return () => {
+      stopExpand();
+      off();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  async function uploadInto(dir: string, paths: string[]) {
+    const { t: tr, cache: c, id: wsId } = live.current;
+    const where = dir === '' ? tr('dock.explorer.transfer.root') : dir;
+    setTransfer({ kind: 'busy', text: tr('dock.explorer.transfer.uploading', { n: paths.length, dir: where }) });
+    try {
+      const outcomes = await uploadToWorkspace(wsId, dir, paths);
+      const landed = outcomes.filter((o) => o.file !== null);
+      const failed = outcomes.filter((o) => o.file === null);
+      // The tree's own watcher would get there; asking now makes the new file
+      // appear without depending on it.
+      void c?.ensureDir(dir, true);
+      if (dir !== '') live.current.toggleDir(wsId, dir, true);
+      if (failed.length === 0) {
+        setTransfer({ kind: 'done', text: tr('dock.explorer.transfer.uploaded', { n: landed.length, dir: where }) });
+      } else {
+        setTransfer({
+          kind: 'error',
+          text: tr('dock.explorer.transfer.uploadPartial', {
+            ok: landed.length,
+            total: outcomes.length,
+            reason: failed[0]?.error ?? '',
+          }),
+        });
+      }
+    } catch (err) {
+      setTransfer({ kind: 'error', text: tr('dock.explorer.transfer.uploadFailed', { reason: messageOf(err) }) });
+    }
+  }
+
+  async function downloadRow(path: string) {
+    setTransfer({ kind: 'busy', text: t('dock.explorer.transfer.downloading', { name: path }) });
+    try {
+      const saved = await downloadFromWorkspace(id, path);
+      setTransfer(
+        saved === null ? null : { kind: 'done', text: t('dock.explorer.transfer.downloaded', { path: saved }), reveal: saved },
+      );
+    } catch (err) {
+      setTransfer({ kind: 'error', text: t('dock.explorer.transfer.downloadFailed', { reason: messageOf(err) }) });
+    }
+  }
 
   /* ---------------- search ---------------- */
   const [input, setInput] = useState(ui.searchQuery);
@@ -314,6 +415,16 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
         },
       });
     }
+    // A remote file has no local path to open, so its door out is a download
+    // to a place the person picks.
+    if (isFile && isRemote && isHosted()) {
+      out.push({
+        id: 'download',
+        label: t('dock.explorer.menu.download'),
+        icon: <Download size={13} />,
+        onSelect: () => void downloadRow(row.path),
+      });
+    }
     // Only a local workspace has a file the OS can open; the host never offers
     // this (`system_open` is always false), and a remote path means nothing here.
     if (isFile && workspace.remoteWorkspaceId === null && isHosted()) {
@@ -332,7 +443,8 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
 
   return (
     <div
-      className="dock-explorer"
+      className={`dock-explorer${dropTarget !== null && dropTarget.rowPath === null ? ' is-drop-root' : ''}`}
+      data-explorer-workspace={id}
       onKeyDown={(e) => {
         // Esc leaves the choosing state; the search box's own Esc (clearing its
         // text) runs first and cancels the event.
@@ -412,6 +524,37 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
         </Tip>
       </div>
 
+      {transfer !== null ? (
+        <div
+          className={`dock-transfer is-${transfer.kind}`}
+          role={transfer.kind === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+        >
+          <span className="dock-transfer-text" title={transfer.text}>
+            {transfer.text}
+          </span>
+          {transfer.kind === 'done' && transfer.reveal !== undefined ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-compact"
+              onClick={() => void revealLocalFile(transfer.reveal ?? '')}
+            >
+              {t('dock.explorer.transfer.reveal')}
+            </button>
+          ) : null}
+          {transfer.kind !== 'busy' ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon btn-compact"
+              aria-label={t('dock.explorer.transfer.dismiss')}
+              onClick={() => setTransfer(null)}
+            >
+              <X size={12} />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {inSearch ? (
         <div className="dock-tree-status" aria-live="polite">
           {searchError !== null
@@ -464,6 +607,7 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
               row={row}
               inSearch={inSearch}
               selected={ui.selectedFile === row.path}
+              dropping={dropTarget !== null && dropTarget.rowPath !== null && dropTarget.dir === row.path}
               focusable={focusPath === row.path}
               letter={row.kind === 'dir' ? '' : (decor.letters.get(row.path) ?? '')}
               changed={row.kind === 'dir' && decor.dirs.has(row.path)}
@@ -503,6 +647,8 @@ interface TreeItemProps {
   row: EntryRow;
   inSearch: boolean;
   selected: boolean;
+  /** An OS drag is over this folder (or a file inside it): the drop lands here. */
+  dropping: boolean;
   focusable: boolean;
   letter: string;
   changed: boolean;
@@ -512,7 +658,7 @@ interface TreeItemProps {
   onFocusRow: () => void;
 }
 
-function TreeItem({ row, inSearch, selected, focusable, letter, changed, onActivate, onMenu, onFocusRow }: TreeItemProps) {
+function TreeItem({ row, inSearch, selected, dropping, focusable, letter, changed, onActivate, onMenu, onFocusRow }: TreeItemProps) {
   const t = useT();
   const isDir = row.kind === 'dir';
   const parent = inSearch ? row.path.slice(0, Math.max(0, row.path.length - row.name.length - 1)) : '';
@@ -536,7 +682,8 @@ function TreeItem({ row, inSearch, selected, focusable, letter, changed, onActiv
       aria-label={row.name}
       tabIndex={focusable ? 0 : -1}
       data-tree-path={row.path}
-      className={`dock-tree-row${selected ? ' is-selected' : ''}${row.hidden ? ' is-hidden-file' : ''}`}
+      data-tree-kind={row.kind}
+      className={`dock-tree-row${selected ? ' is-selected' : ''}${dropping ? ' is-drop-target' : ''}${row.hidden ? ' is-hidden-file' : ''}`}
       style={{ paddingLeft: 8 + row.depth * INDENT_PX }}
       onClick={onActivate}
       onFocus={onFocusRow}

@@ -513,6 +513,9 @@ const SUITES = [
   // gap, workspace isolation), staged+unstaged grouping, the unified-diff parser,
   // the preview's range/"load more" arithmetic and the tree's keys. All pure.
   'dock-explorer-git.test.ts',
+  // An OS drop on the Explorer's tree: a folder row is the target, a file row
+  // targets its folder, blank space is the root.
+  'explorer-drop.test.ts',
 ];
 
 rmSync(outDir, { recursive: true, force: true });

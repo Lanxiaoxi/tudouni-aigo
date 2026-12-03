@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { activeRuntime, useApp } from '@/state/store';
 import { appendPaths, partitionDrop } from '@/runtime/dragdrop';
 import { isHosted } from '@/runtime/tauri';
+import { clearExplorerHover, explorerDropAt } from '@/components/dock/explorer/explorerDrop';
 
 /**
  * OS drag-and-drop, wired to the draft.
@@ -68,19 +69,35 @@ export function useFileDrop(): void {
             return;
           }
 
-          if (payload.type === 'enter' || payload.type === 'over') {
-            s.setDragging(true);
+          // **The Explorer's file tree takes a drop that lands on it**: the
+          // files are copied into the folder under the pointer instead of
+          // going into the sentence. Anywhere else, the composer as before.
+          if (payload.type === 'leave') {
+            clearExplorerHover();
+            s.setDragging(false);
             return;
           }
-          if (payload.type === 'leave') {
-            s.setDragging(false);
+          const onTree = explorerDropAt(payload.position);
+          if (payload.type === 'enter' || payload.type === 'over') {
+            if (onTree !== null) {
+              onTree.handler.hover(onTree.target);
+              s.setDragging(false);
+            } else {
+              clearExplorerHover();
+              s.setDragging(true);
+            }
             return;
           }
 
           // `drop`
+          clearExplorerHover();
           s.setDragging(false);
           const paths = payload.paths ?? [];
           if (paths.length === 0) return;
+          if (onTree !== null) {
+            onTree.handler.drop(onTree.target, paths);
+            return;
+          }
 
           // The workspace and the draft both belong to the session on screen:
           // the path is inserted into *that* conversation's sentence, and

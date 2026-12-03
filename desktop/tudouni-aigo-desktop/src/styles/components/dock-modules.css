@@ -104,6 +104,42 @@
   color: var(--accent-text);
 }
 
+/* An OS drag over a folder: the drop lands in it. */
+.dock-tree-row.is-drop-target {
+  background: var(--lb-selected);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+/* An OS drag over the tree's blank space: the drop lands in the root. */
+.dock-explorer.is-drop-root .dock-tree {
+  outline: 1px dashed var(--accent-border);
+  outline-offset: -2px;
+}
+
+/* The upload / download report under the tools. */
+.dock-transfer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+}
+
+.dock-transfer.is-error {
+  color: var(--warning-text);
+}
+
+.dock-transfer-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dock-tree-row.is-hidden-file .dock-tree-name {
   opacity: 0.7;
 }

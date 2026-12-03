@@ -125,6 +125,11 @@ mod workspace_staging;
 /// outlive any conversation. See its module doc.
 mod workspace_host;
 
+/// The Explorer's file transfers: dropping OS files onto a folder of the tree
+/// (local copy or SFTP) and "Download…" for a remote file. Keyed by workspace
+/// id so the host registry, not the caller, names the destination.
+mod workspace_transfer;
+
 use tauri::Manager;
 
 use crate::bridge::Bridge;
@@ -287,6 +292,8 @@ pub fn run() {
             crate::workspace_host::host_send,
             crate::workspace_host::host_shutdown,
             crate::workspace_host::host_list,
+            crate::workspace_transfer::workspace_upload,
+            crate::workspace_transfer::workspace_download,
         ])
         // The tray is built in `setup` rather than in a builder callback so it
         // can use the app handle the same way the commands do; it must exist

@@ -275,6 +275,18 @@ struct HostEntry {
     pid: Option<u32>,
     /// The first line the host wrote, kept for `HostAttachResult::init_line`.
     opening: Option<String>,
+    /// How this host was reached, for a remote one. Kept because the Explorer's
+    /// file transfers (`workspace_transfer`) must go to the machine *this tree*
+    /// is drawn from, and naming the workspace by its id is what keeps a caller
+    /// from naming a different machine. `None` for a local host.
+    ssh: Option<SshTarget>,
+}
+
+/// Where a file transfer for one workspace goes: the root the host was started
+/// on, and for a remote workspace the connection that started it.
+pub(crate) struct TransferTarget {
+    pub(crate) root: String,
+    pub(crate) ssh: Option<SshTarget>,
 }
 
 enum Slot {
@@ -343,6 +355,23 @@ impl RegistryState {
     fn process_of(&self, workspace_id: &str) -> Option<SharedProcess> {
         match self.hosts.get(workspace_id) {
             Some(Slot::Running(entry)) => Some(entry.process.clone()),
+            _ => None,
+        }
+    }
+
+    /// The transfer destination of a running host. A remote host without its
+    /// connection cannot be reached and answers `None` rather than a local root.
+    fn transfer_target(&self, workspace_id: &str) -> Option<TransferTarget> {
+        match self.hosts.get(workspace_id) {
+            Some(Slot::Running(entry)) => {
+                if entry.remote && entry.ssh.is_none() {
+                    return None;
+                }
+                Some(TransferTarget {
+                    root: entry.root.clone(),
+                    ssh: entry.ssh.clone(),
+                })
+            }
             _ => None,
         }
     }
@@ -525,19 +554,7 @@ fn start_remote(
         return Err("no remote runtime binary path was given".to_string());
     }
     let command = remote_host_command(connection.remote_binary.trim(), workspace_id, root);
-    let target = SshTarget {
-        host: connection.host.clone(),
-        port: connection.port,
-        user: connection.user.clone(),
-        identity_files: connection.identity_files.clone(),
-        password: connection.password.clone(),
-        connect_timeout: Duration::from_millis(
-            connection
-                .connect_timeout_ms
-                .filter(|&ms| ms > 0)
-                .unwrap_or(15_000),
-        ),
-    };
+    let target = target_of(connection);
     let (process, stdout, stderr) = ssh_backend::connect(&target, &command)
         .map_err(|e| format!("could not start the remote workspace host: {e}"))?;
     let process: SharedProcess = Arc::new(Mutex::new(Box::new(process)));
@@ -550,8 +567,36 @@ fn start_remote(
     })
 }
 
+/// The SSH destination a remote host is started through, and later the one its
+/// Explorer's file transfers dial.
+fn target_of(connection: &HostConnection) -> SshTarget {
+    SshTarget {
+        host: connection.host.clone(),
+        port: connection.port,
+        user: connection.user.clone(),
+        identity_files: connection.identity_files.clone(),
+        password: connection.password.clone(),
+        connect_timeout: Duration::from_millis(
+            connection
+                .connect_timeout_ms
+                .filter(|&ms| ms > 0)
+                .unwrap_or(15_000),
+        ),
+    }
+}
+
 fn registry_of(app: &AppHandle) -> State<'_, WorkspaceHostRegistry> {
     app.state::<WorkspaceHostRegistry>()
+}
+
+/// Where a file transfer for `workspace_id` goes. Only a workspace whose host is
+/// running has a file tree to drop onto, so only those are answered.
+pub(crate) fn transfer_target_of(app: &AppHandle, workspace_id: &str) -> Result<TransferTarget, String> {
+    validate_workspace_id(workspace_id)?;
+    registry_of(app)
+        .lock()
+        .transfer_target(workspace_id)
+        .ok_or_else(|| "this workspace's file tree is not connected right now".to_string())
 }
 
 fn attach_blocking(
@@ -594,6 +639,7 @@ fn attach_blocking(
         }
     };
 
+    let ssh = if started.remote { connection.as_ref().map(target_of) } else { None };
     let entry = HostEntry {
         process: started.process.clone(),
         generation,
@@ -603,6 +649,7 @@ fn attach_blocking(
         remote_workspace_id,
         pid: started.pid,
         opening: None,
+        ssh,
     };
     if !registry.lock().commit(&workspace_id, entry) {
         // Nobody can have taken the claim, but a process with no registry entry
@@ -923,7 +970,25 @@ mod tests {
             remote_workspace_id: remote_id.map(str::to_string),
             pid: Some(7),
             opening: None,
+            ssh: None,
         }
+    }
+
+    #[test]
+    fn transfer_target_answers_only_for_a_reachable_running_host() {
+        let mut state = RegistryState::default();
+        started(&mut state, "local:a", "/repo");
+        let target = state.transfer_target("local:a").expect("a running local host");
+        assert_eq!(target.root, "/repo");
+        assert!(target.ssh.is_none());
+
+        // A remote host whose connection was not kept cannot be reached, and
+        // must not be mistaken for a local root.
+        let Begin::Claimed(g) = state.begin("rw-b") else { panic!("rw-b was already present") };
+        assert!(state.commit("rw-b", entry(g, "/srv/app", Some("rw-b"))));
+        assert!(state.transfer_target("rw-b").is_none());
+
+        assert!(state.transfer_target("missing").is_none());
     }
 
     fn started(state: &mut RegistryState, id: &str, root: &str) -> u64 {

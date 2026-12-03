@@ -2183,6 +2183,63 @@ export async function stashImages(key: string, pictures: Uint8Array[]): Promise<
   });
 }
 
+/** One file the Explorer's drop put into the workspace. */
+export interface UploadedWorkspaceFile {
+  /** Workspace-relative, forward slashes — the tree's own form. */
+  path: string;
+  /** The name it landed under; a taken name comes back numbered. */
+  name: string;
+  bytes: number;
+}
+
+/** What became of one path of an Explorer drop. Exactly one of the two is set. */
+export interface UploadOutcome {
+  localPath: string;
+  file: UploadedWorkspaceFile | null;
+  error: string | null;
+}
+
+/**
+ * Copy files on **this** machine into one folder of a workspace's file tree —
+ * a local copy or SFTP, decided by the Rust side from the workspace's host.
+ *
+ * Named by the **workspace id** and a workspace-relative folder (`''` is the
+ * root), never by a root or a host: the host registry already knows where the
+ * tree comes from, and a caller that could name it could write elsewhere.
+ * A refusal of one file is an entry in the answer; a rejection means the call
+ * as a whole could not be made (the tree is not connected).
+ */
+export async function uploadToWorkspace(
+  workspaceId: string,
+  targetDir: string,
+  localPaths: string[],
+): Promise<UploadOutcome[]> {
+  if (!isHosted()) throw new Error('uploading files needs the desktop application');
+  return tauriInvoke<UploadOutcome[]>('workspace_upload', { workspaceId, targetDir, localPaths });
+}
+
+/**
+ * Download one file of a **remote** workspace: the Rust side opens the OS save
+ * dialog (so the local destination is the person's choice, never a string from
+ * this page) and pulls the bytes there. `null` means the dialog was cancelled.
+ */
+export async function downloadFromWorkspace(workspaceId: string, path: string): Promise<string | null> {
+  if (!isHosted()) throw new Error('downloading files needs the desktop application');
+  const answer = await tauriInvoke<{ path: string | null }>('workspace_download', { workspaceId, path });
+  return answer.path;
+}
+
+/** Show a local file in the OS file manager. Best effort: a refusal changes nothing. */
+export async function revealLocalFile(path: string): Promise<void> {
+  if (!isHosted() || path.trim() === '') return;
+  try {
+    const mod = await import('@tauri-apps/plugin-opener');
+    await mod.revealItemInDir(path);
+  } catch (err) {
+    console.warn('could not reveal the file:', err);
+  }
+}
+
 /** One file uploaded into a remote workspace, as the composer needs it back. */
 export interface AttachedRemoteFile {
   /** Workspace-relative, forward slashes — the string the sentence carries. */
