@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/paths"
@@ -40,9 +41,20 @@ const (
 	// shell's timeout does.
 	GREP_MAX_MAX_FILES = 200
 	// Wall-clock cap. It replaces the old byte budget: with ripgrep the cost is
-	// time, not bytes. A timeout returns nothing at all, by design.
-	GREP_TIMEOUT_SECONDS = 10
+	// time, not bytes.
+	//
+	// 3 s is measured, not inherited. The old 10 s came over from the Python
+	// version unexamined; across 5,126 logged calls the completed searches had
+	// P50 182 ms and P99 2.9 s, and only 16 finished between 5 and 10 s, while
+	// the 153 that hit the cap were a different population (whole-workspace or
+	// node_modules-sized trees, one of them 229 s when rerun). Waiting longer
+	// rescued almost none of those. A timeout now returns what was found before
+	// the stop, marked as incomplete, so a short cap costs little.
+	GREP_TIMEOUT_SECONDS = 3
 )
+
+// grepTimeout is the cap as a duration; a variable only so a test can shrink it.
+var grepTimeout = GREP_TIMEOUT_SECONDS * time.Second
 
 // hostTriple returns the ripgrep release target for this machine, or false when
 // this platform ships no bundled binary. Only x86_64 Windows and Linux are
@@ -180,7 +192,7 @@ func grep(turn context.Context, workspace *tools.Workspace, binary, pattern, sea
 	}
 
 	argv := buildGrepArgv(binary, root, pattern, include, ignoreCase)
-	ctx, cancel := context.WithTimeout(turn, GREP_TIMEOUT_SECONDS*time.Second)
+	ctx, cancel := context.WithTimeout(turn, grepTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = workspace.Root()
@@ -191,41 +203,60 @@ func grep(turn context.Context, workspace *tools.Workspace, binary, pattern, sea
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf
 
-	runErr := cmd.Start()
-	if runErr == nil {
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		select {
-		case <-ctx.Done():
-			// A timeout returns nothing at all, so the model cannot mistake a partial
-			// search for "this is everything".
-			killErr := process.TerminateTree(cmd)
-			<-done
-			// The turn was stopped, so this is not a verdict about the search: the
-			// timeout text below would tell the model to narrow its range, which is
-			// advice about a question nobody is asking any more.
-			if errors.Is(ctx.Err(), context.Canceled) {
-				if killErr != nil {
-					return "这次搜索被中断了，而且**没能把 ripgrep 停掉**（" + killErr.Error() +
-						"）—— 它可能还在跑。这次没有任何结果。"
-				}
-				return "这次搜索被中断了，没有结果。"
+	// One kill path, run by os/exec when the context ends. This used to be two:
+	// CommandContext's default Process.Kill and then TerminateTree from here. The
+	// first always won, so TerminateTree met a process that was already gone and
+	// reported "could not stop it" on every one of 153 logged timeouts while rg
+	// had in fact exited. The error is kept under a lock because Cancel runs on
+	// the watcher goroutine os/exec starts.
+	var killMu sync.Mutex
+	var killErr error
+	stopped := false
+	cmd.Cancel = func() error {
+		err := process.TerminateTree(cmd)
+		killMu.Lock()
+		killErr, stopped = err, true
+		killMu.Unlock()
+		return err
+	}
+	// rg starts no children, so its pipes close when it dies; this only bounds
+	// the wait if that ever stops being true.
+	cmd.WaitDelay = 2 * time.Second
+
+	runErr := cmd.Run()
+	killMu.Lock()
+	wasStopped, stopErr := stopped, killErr
+	killMu.Unlock()
+	// ctx.Err as well as the flag: a deadline that has already passed when Start
+	// runs makes Start refuse without ever calling Cancel, and that is still a
+	// timeout, not "ripgrep could not start".
+	if wasStopped || ctx.Err() != nil {
+		// The turn was stopped, so this is not a verdict about the search: the
+		// timeout text below would tell the model to narrow its range, which is
+		// advice about a question nobody is asking any more.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			if stopErr != nil {
+				return "这次搜索被中断了，而且**没能确认 ripgrep 已经停下**（" + stopErr.Error() + "）。这次没有结果。"
 			}
-			text := "搜索超过了 " + itoa(GREP_TIMEOUT_SECONDS) + " 秒，已终止，这次没有任何结果。\n" +
-				"缩小范围再试：把 path 指到子目录，或者用 include 限定文件名（例如 *.py）。"
-			if killErr != nil {
-				// The search produced nothing either way, but "already terminated" and
-				// "could not be stopped" are different things to leave behind.
-				text = "搜索超过了 " + itoa(GREP_TIMEOUT_SECONDS) + " 秒，而且**没能把它停掉**（" +
-					killErr.Error() + "）—— 它可能还在跑。这次没有任何结果。\n" +
-					"先确认那个进程还在不在，再缩小范围重试。"
-			}
-			return text
-		case <-done:
+			return "这次搜索被中断了，没有结果。"
 		}
+		// rg may have finished in the same instant the deadline fired; its
+		// summary record is the proof the search is complete.
+		if strings.Contains(stdoutBuf.String(), `"type":"summary"`) {
+			return renderGrep(stdoutBuf.String(), root, workspace.Root(), pattern, searchPath, maxFiles, stderrBuf.String())
+		}
+		// Run has returned, so the copier goroutines are done and the buffer is
+		// safe to read. What rg printed before the kill is real; it is returned
+		// marked as incomplete rather than thrown away.
+		text := renderGrepPartial(stdoutBuf.String(), root, workspace.Root(), pattern, searchPath, maxFiles)
+		text += "\n\n" + grepNarrowHint(root, info.IsDir())
+		if stopErr != nil {
+			text += "\n（另外：没能确认 ripgrep 已经停下：" + stopErr.Error() + "）"
+		}
+		return text
 	}
 	stderr := stderrBuf.String()
-	if runErr != nil {
+	if cmd.ProcessState == nil {
 		return "内置的 ripgrep 起不来：" + runErr.Error()
 	}
 	exitCode := cmd.ProcessState.ExitCode()
@@ -379,6 +410,73 @@ func renderGrep(stdout, root, workspace, pattern, searchPath string, maxFiles in
 		body += "\n\n（" + strings.Join(notes, "；") + "）"
 	}
 	return tools.Truncate(body, GREP_MAX_OUTPUT_CHARS)
+}
+
+// renderGrepPartial renders what rg printed before it was stopped.
+//
+// It used to be "a timeout returns nothing at all", so the model could not
+// mistake part of a search for all of it. The marker does that job now: the
+// first line says the search did not finish, and "no hits so far" is never
+// phrased as "no matches", because absence was not established.
+func renderGrepPartial(stdout, root, workspace, pattern, searchPath string, maxFiles int) string {
+	head := "**搜索超过了 " + itoa(GREP_TIMEOUT_SECONDS) + " 秒，已停止，没有搜完。**"
+	if !strings.Contains(stdout, `"type":"match"`) {
+		return head + "停下之前在 " + searchPath + " 下还没找到命中 —— 这不代表没有，只是没搜到那里。"
+	}
+	return head + "下面只是停下之前找到的部分命中，**不是全部**；没列出来的文件不代表不匹配。\n\n" +
+		renderGrep(stdout, root, workspace, pattern, searchPath, maxFiles, "")
+}
+
+// heavyDirNames are directories that are usually large and generated. They
+// are still searched — grep searches everything by design — but a timeout
+// names them, because they are almost always why a search ran long.
+var heavyDirNames = map[string]bool{
+	"node_modules": true, "target": true, "dist": true, "build": true, ".git": true,
+	".next": true, "vendor": true, ".venv": true, "venv": true, "__pycache__": true,
+	".tudouni": true, ".gradle": true, "out": true, "coverage": true,
+}
+
+// grepNarrowHint is the advice after a timeout: where the bulk is, and which
+// subdirectories to point path at instead. It reads two directory levels and
+// no file contents, so it stays cheap on exactly the trees that timed out.
+func grepNarrowHint(root string, isDir bool) string {
+	if !isDir {
+		return "这个文件太大，" + itoa(GREP_TIMEOUT_SECONDS) + " 秒内没搜完。用 read_file 带 start_line / end_line 分段看，或者把 pattern 写得更具体。"
+	}
+	var heavy, normal []string
+	children, _ := os.ReadDir(root)
+	for _, child := range children {
+		if !child.IsDir() {
+			continue
+		}
+		name := child.Name()
+		if heavyDirNames[name] {
+			heavy = append(heavy, name+"/")
+			continue
+		}
+		normal = append(normal, name+"/")
+		grandchildren, _ := os.ReadDir(filepath.Join(root, name))
+		for _, grand := range grandchildren {
+			if grand.IsDir() && heavyDirNames[grand.Name()] {
+				heavy = append(heavy, name+"/"+grand.Name()+"/")
+			}
+		}
+	}
+	text := "缩小范围再试：把 path 指到具体的子目录，或者用 include 限定文件名（例如 *.go）。"
+	if len(heavy) > 0 {
+		if len(heavy) > 6 {
+			heavy = heavy[:6]
+		}
+		text += "\n这个范围里有通常很大的目录（依赖、构建产物）：" + strings.Join(heavy, "、") +
+			"。不需要搜它们时，把 path 指到它们之外。"
+	}
+	if len(normal) > 0 {
+		if len(normal) > 8 {
+			normal = normal[:8]
+		}
+		text += "\n可以改搜的子目录：" + strings.Join(normal, "、")
+	}
+	return text
 }
 
 // relPath returns the workspace-relative, slash-separated path, robust to rg

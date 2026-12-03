@@ -113,12 +113,39 @@ func TerminateTree(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return nil
 	}
-	taskkillErr := exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(cmd.Process.Pid)).Run()
+	pid := cmd.Process.Pid
+	taskkillErr := exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(pid)).Run()
 	killErr := cmd.Process.Kill()
 	if taskkillErr == nil || killErr == nil || errors.Is(killErr, os.ErrProcessDone) {
 		return nil
 	}
+	// Both attempts failing is not yet "could not stop it". taskkill exits 128
+	// for a pid that no longer exists, and Kill answers "invalid argument" once
+	// Wait has released the handle — which is exactly the state a process is in
+	// when something else (CommandContext's own cancel) killed it first. The
+	// question callers report on is whether it is still running, so that is what
+	// is asked, of the kernel, before a failure is claimed.
+	if !pidAlive(pid) {
+		return nil
+	}
 	return fmt.Errorf("taskkill: %v; killing the process directly: %v", taskkillErr, killErr)
+}
+
+// pidAlive reports whether pid names a process that has not exited. A pid the
+// kernel no longer knows is not alive; one it refuses to open (access denied)
+// is assumed alive, because "could not check" must not read as "stopped".
+func pidAlive(pid int) bool {
+	const stillActive = 259
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return !errors.Is(err, windows.ERROR_INVALID_PARAMETER)
+	}
+	defer windows.CloseHandle(handle)
+	var code uint32
+	if err := windows.GetExitCodeProcess(handle, &code); err != nil {
+		return true
+	}
+	return code == stillActive
 }
 
 // JobObjectProblem returns the reason the tree-kill guarantee is not in force, and

@@ -1,10 +1,12 @@
 package builtin
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/paths"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/tools"
@@ -101,6 +103,77 @@ func TestGrepDirectoryStillHonoursInclude(t *testing.T) {
 	if !strings.Contains(got, "b.py") || strings.Contains(got, "a.go") {
 		t.Fatalf("include no longer filters a directory search:\n%s", got)
 	}
+}
+
+// A timeout is reported as an unfinished search, never as "no matches": the
+// search did not establish absence. A deadline that has already passed makes
+// os/exec refuse to start rg, which is the cheapest way to reach this path.
+//
+// Negative, not a nanosecond: on Windows a 1 ns deadline is often still in the
+// future when Start runs (the clock is coarse), rg then finishes before the
+// timer fires, and the search is — correctly — reported as complete.
+func TestGrepTimeoutIsNotNoMatches(t *testing.T) {
+	tool := newGrepWorkspace(t, map[string]string{"a.go": "needle\n"})
+	saved := grepTimeout
+	grepTimeout = -time.Second
+	t.Cleanup(func() { grepTimeout = saved })
+
+	got := call(t, tool, map[string]any{"pattern": "needle", "path": "."})
+
+	if !strings.Contains(got, "没有搜完") || !strings.Contains(got, "不代表没有") {
+		t.Fatalf("a timeout was not reported as an unfinished search:\n%s", got)
+	}
+	if strings.Contains(got, "没有匹配") || strings.Contains(got, "起不来") {
+		t.Fatalf("a timeout was reported as no matches or a start failure:\n%s", got)
+	}
+	if strings.Contains(got, "没能") {
+		t.Fatalf("a timeout claimed the process could not be stopped:\n%s", got)
+	}
+}
+
+// Hits found before the stop are returned, under a header that says they are
+// not all of them.
+func TestGrepPartialKeepsWhatWasFound(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.go")
+	stdout := `{"type":"match","data":{"path":{"text":` + jsonString(path) +
+		`},"lines":{"text":"needle here\n"},"line_number":7}}` + "\n"
+
+	got := renderGrepPartial(stdout, root, root, "needle", ".", GREP_MAX_FILES)
+
+	if !strings.Contains(got, "没有搜完") || !strings.Contains(got, "不是全部") {
+		t.Fatalf("the partial result is not marked incomplete:\n%s", got)
+	}
+	if !strings.Contains(got, "a.go") || !strings.Contains(got, "7:") {
+		t.Fatalf("the hit found before the stop was dropped:\n%s", got)
+	}
+}
+
+// The advice after a timeout names the heavy directories (one and two levels
+// down) and the ordinary ones to search instead.
+func TestGrepNarrowHintNamesWhereTheBulkIs(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"node_modules/x", "src", "desktop/target", "desktop/ui"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := grepNarrowHint(root, true)
+
+	for _, want := range []string{"node_modules/", "desktop/target/", "src/", "desktop/"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the hint does not mention %s:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "进程") {
+		t.Errorf("the hint still sends the model to check on a process:\n%s", got)
+	}
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
 
 // A missing path is still named as missing.
