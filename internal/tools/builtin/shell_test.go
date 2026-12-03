@@ -27,10 +27,9 @@ func stubbornCommand() string {
 }
 
 func exitsAtOnceCommand() []string {
-	if runtime.GOOS == "windows" {
-		return []string{"powershell", "-NoProfile", "-Command", "exit 0"}
-	}
-	return []string{"/bin/sh", "-c", "exit 0"}
+	// The same argv the tool runs, so the test exercises whichever PowerShell
+	// was detected rather than pinning 5.1.
+	return shellArgv("exit 0")
 }
 
 // TestAShellTimeoutDoesNotHangTheTurn is the regression for the half of this that
