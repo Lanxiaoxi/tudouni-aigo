@@ -142,6 +142,23 @@
   color: var(--fg);
 }
 
+/* The stop button ends a process, so it wears the destructive pair at rest, not
+   only when armed. Specificity matches `.btn-icon:hover` so the hover state
+   cannot paint the neutral colour back over it. */
+.btn.dterm-kill,
+.btn.dterm-kill:hover:not(:disabled) {
+  color: var(--destructive-text);
+}
+
+.btn.dterm-kill {
+  background: var(--destructive-subtle);
+}
+
+.btn.dterm-kill:hover:not(:disabled) {
+  background: var(--destructive-subtle);
+  filter: brightness(0.92);
+}
+
 .dterm-add:disabled {
   opacity: 0.5;
   cursor: default;

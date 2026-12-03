@@ -364,7 +364,7 @@ function TabStrip({
         <Tip label={t('dock.term.kill')}>
           <button
             type="button"
-            className="btn btn-ghost btn-icon btn-compact"
+            className="btn btn-ghost btn-icon btn-compact dterm-kill"
             aria-label={t('dock.term.kill')}
             onClick={() => onKill(active)}
           >
