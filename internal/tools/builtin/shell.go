@@ -40,6 +40,7 @@ const (
 func NewShell(workspace *tools.Workspace, hasJobs, hasFetch, hasSearch bool) tools.Tool {
 	desc := "在工作区目录下执行一条 shell 命令（" + shellName() + " 语法），返回输出和退出码。" +
 		"命令是非交互的：需要输入时会立刻读到 EOF。" +
+		"每次调用都是新进程，起点固定是工作区根目录。" +
 		"输出超过 " + strconv.Itoa(MAX_OUTPUT_CHARS) + " 字符会掐掉中间，头和尾都留着。" +
 		"它不受文件工具那条路径限制 —— 命令能碰到工作区之外的路径。"
 	if hasJobs {
@@ -219,16 +220,25 @@ func runShell(ctx context.Context, workspace *tools.Workspace, command string, t
 	//     not have been reaped yet. Whether it stopped is the fact that decides
 	//     whether the message may claim it.
 	reportTimeout := func() tools.Result {
-		kill()
+		// "Already finished" has to be observed **before** the kill. Checking it
+		// only after made every killed command look like one that ended on its own:
+		// a killed process is reaped too, so `Wait` returning said nothing about who
+		// ended it. In the logged sessions 70 of 89 timeouts were told "it had
+		// already finished, nothing is left running" while their run time was the
+		// timeout to the millisecond, and the model never got the hint to raise
+		// timeout_seconds.
 		finished, reaped := false, true
 		select {
-		case waitErr := <-done:
-			// The result is not read: what matters is that `Wait` returned, because
-			// that is the observation that nothing is left running.
+		case <-done:
 			finished = true
-			_ = waitErr
-		case <-time.After(reapAfterKillSeconds * time.Second):
-			reaped = false
+		default:
+			kill()
+			select {
+			case <-done:
+				// Reaped after the kill: it stopped because it was killed.
+			case <-time.After(reapAfterKillSeconds * time.Second):
+				reaped = false
+			}
 		}
 
 		killMu.Lock()

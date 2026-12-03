@@ -119,6 +119,46 @@ func TestACommandThatEndedAtTheTimeoutIsNotReportedAsRefused(t *testing.T) {
 	}
 }
 
+// TestAKilledCommandIsNotReportedAsFinishedOnItsOwn is the regression for the
+// misreport seen in the session logs: 70 of 89 timeouts were told "it had already
+// finished" although their run time equalled the timeout. A process the kill
+// reaped is reaped too, so "Wait returned" cannot mean "it ended by itself"; only
+// an exit seen before the kill can.
+func TestAKilledCommandIsNotReportedAsFinishedOnItsOwn(t *testing.T) {
+	workspace, err := tools.NewWorkspace(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := runShell(context.Background(), workspace, stubbornCommand(), 1)
+
+	if strings.Contains(result.Text, "发出停止信号时它已经结束了") {
+		t.Errorf("a command that was killed was reported as finished on its own:\n%s", result.Text)
+	}
+	// Either the kill worked (and the model is told it may raise the timeout) or
+	// it could not be confirmed; both are honest, which one depends on the machine.
+	if !strings.Contains(result.Text, "已终止（整棵进程树一起收）") &&
+		!strings.Contains(result.Text, "没有能确认它停下来了") {
+		t.Errorf("the timeout reported neither a kill nor an unconfirmed kill:\n%s", result.Text)
+	}
+}
+
+// TestTheShellDescriptionSaysWhereCommandsStart pins the sentence that answers why
+// a model should not open every command with `cd <workspace>`: in the logs 43.8%
+// of shell commands started with cd, 373 of them to the workspace's own path.
+func TestTheShellDescriptionSaysWhereCommandsStart(t *testing.T) {
+	workspace, err := tools.NewWorkspace(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc := NewShell(workspace, true, true, true).Description
+	for _, want := range []string{"每次调用都是新进程", "起点固定是工作区根目录"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("the shell description lost %q:\n%s", want, desc)
+		}
+	}
+}
+
 // TestAStoppedTurnEndsTheCommandItWasRunning is the point of the whole change: the
 // stop reaches the command itself rather than waiting for the next step boundary.
 //
