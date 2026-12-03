@@ -7,6 +7,16 @@ export interface MenuItem {
   icon?: ReactNode;
   onSelect: () => void;
   disabled?: boolean;
+  /**
+   * Keep the menu open after this item is chosen. For a two-step action (the
+   * owner re-renders the same item, same `id`, as its confirmation) so the
+   * second click lands on the same button and focus is not lost.
+   */
+  keepOpen?: boolean;
+  /** Native tooltip; mostly to say why an item is disabled. */
+  title?: string;
+  /** Draw the item in the destructive colour (an armed delete). */
+  danger?: boolean;
 }
 
 export interface ContextMenuProps {
@@ -100,10 +110,11 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
             key={item.id}
             type="button"
             role="menuitem"
-            className="dock-menu-item"
+            className={item.danger === true ? 'dock-menu-item is-danger' : 'dock-menu-item'}
+            title={item.title}
             disabled={item.disabled}
             onClick={() => {
-              onClose();
+              if (item.keepOpen !== true) onClose();
               item.onSelect();
             }}
           >

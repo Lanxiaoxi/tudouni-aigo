@@ -122,6 +122,24 @@ export function oneLine(text: string, max = 120): string {
 }
 
 /**
+ * The name a saved-session row is drawn under: the user's own title when there
+ * is one, else the runtime's preview, else the caller's "untitled" word.
+ *
+ * One rule in one place, because the rail, the library, the board and the first
+ * screen all draw the same fact and a rename that showed up in only some of
+ * them would read as a bug. The fallback is a parameter because the word is
+ * localised and this module has no `t`.
+ */
+export function sessionDisplayName(
+  row: { title?: string; preview: string },
+  fallback: string,
+): string {
+  const title = row.title ?? '';
+  if (title.trim() !== '') return title;
+  return row.preview.trim() !== '' ? row.preview : fallback;
+}
+
+/**
  * Render a permission request's arguments for display.
  *
  * **Full text, no truncation.** This is not an event's companion field; it is

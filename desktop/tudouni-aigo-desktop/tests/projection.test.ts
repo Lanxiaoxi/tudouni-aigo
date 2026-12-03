@@ -201,7 +201,7 @@ test('the envelope version is the one hard failure point', () => {
   // reports 12 draws a button whose message the runtime drops, and this
   // assertion is the one that caught the code index's bump being forgotten
   // here.
-  assert.equal(PROTOCOL_VERSION, 22);
+  assert.equal(PROTOCOL_VERSION, 23);
 
   // Decoding an `init` from a **3** runtime still works: the field is documented
   // as survivable, and the capture in `tests/fixtures/opening.jsonl` is one, so
@@ -2853,11 +2853,11 @@ test('entering another workspace opens beside the current one, and clears nothin
       [normPath(workspace)]: {
         workspace,
         items: [
-          { id: 's-1', messages: 0, steps: 0, todos: '', preview: '', modifiedAt: null, archived: false },
+          { id: 's-1', messages: 0, steps: 0, todos: '', preview: '', modifiedAt: null, archived: false, starred: false, title: '' },
         ],
         // The rail's view — see `SavedSessions.active`.
         active: [
-          { id: 's-1', messages: 0, steps: 0, todos: '', preview: '', modifiedAt: null, archived: false },
+          { id: 's-1', messages: 0, steps: 0, todos: '', preview: '', modifiedAt: null, archived: false, starred: false, title: '' },
         ],
         listed: true,
       },

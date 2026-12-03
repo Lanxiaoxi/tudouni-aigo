@@ -64,6 +64,9 @@ var _ protocol.AuthStartup = (*Runtime)(nil)
 // TicketBinder accepts `ticket_bind`.
 var _ protocol.TicketBinder = (*Runtime)(nil)
 
+// SessionMetaEditor edits the mounted session's star and title without a turn join.
+var _ protocol.SessionMetaEditor = (*Runtime)(nil)
+
 // IndexWarmer is the code index's background warm-up.
 var _ protocol.IndexWarmer = (*Runtime)(nil)
 

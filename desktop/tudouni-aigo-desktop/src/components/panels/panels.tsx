@@ -55,7 +55,7 @@ import { Badge, EmptyState, Info, RiskTag, Tip } from '@/components/ui/kit';
 import { ContextBlock } from '@/components/stream/InBlock';
 import { PanelBody, PanelRow, PanelShell } from './PanelShell';
 import { COMMANDS } from '@/commands';
-import { formatDuration, formatPath, formatRelative, formatTokens, oneLine } from '@/utils/format';
+import { formatDuration, formatPath, formatRelative, formatTokens, oneLine, sessionDisplayName } from '@/utils/format';
 
 // Through the store's action rather than `setState({ panel: null })`: the
 // library borrows the connection's session filter while it is open, and this is
@@ -810,7 +810,10 @@ export function ResumePanel() {
     const byTab = saved.items.filter((row) => (tab === 'archived' ? row.archived : !row.archived));
     if (needle === '') return byTab;
     return byTab.filter(
-      (row) => row.preview.toLowerCase().includes(needle) || row.id.toLowerCase().includes(needle),
+      (row) =>
+        row.title.toLowerCase().includes(needle) ||
+        row.preview.toLowerCase().includes(needle) ||
+        row.id.toLowerCase().includes(needle),
     );
   }, [saved.items, tab, q]);
 
@@ -897,7 +900,7 @@ export function ResumePanel() {
                 }
               >
                 <div className="row" style={{ gap: 'var(--space-2)', alignItems: 'center' }}>
-                  <span className="truncate grow">{item.preview}</span>
+                  <span className="truncate grow">{sessionDisplayName(item, t('lb.untitled'))}</span>
                   {item.archived ? (
                     <Badge tone="neutral">{t('panel.resume.archivedTag')}</Badge>
                   ) : null}

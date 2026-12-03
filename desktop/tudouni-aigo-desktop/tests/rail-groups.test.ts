@@ -57,6 +57,8 @@ import { registerRuntime } from '@/runtime/bus';
 import { reduceEvent, type Entry } from '@/state/entries';
 import { savedSessionsKey } from '@/state/savedSessionsKey';
 import type { FrontendMsg } from '@/protocol/types';
+import { projectSessionList } from '@/runtime/adapt';
+import { sessionDisplayName } from '@/utils/format';
 
 /** A store with the given sessions and nothing else carried over. */
 function install(
@@ -119,7 +121,15 @@ function captureSent(): FrontendMsg[] {
  */
 function savedFor(
   workspace: string,
-  items: { id: string; messages?: number; steps?: number; preview?: string; archived?: boolean }[],
+  items: {
+    id: string;
+    messages?: number;
+    steps?: number;
+    preview?: string;
+    archived?: boolean;
+    starred?: boolean;
+    title?: string;
+  }[],
   remoteWorkspaceId: string | null = null,
 ): void {
   const rows = items.map((row) => ({
@@ -130,6 +140,8 @@ function savedFor(
     preview: row.preview ?? '',
     modifiedAt: 1,
     archived: row.archived ?? false,
+    starred: row.starred ?? false,
+    title: row.title ?? '',
   }));
   useApp.setState((s) => ({
     savedSessions: {
@@ -1135,3 +1147,119 @@ test('the live-id lookup is the same answer the gate and the button read', () =>
   assert.equal(ids.size, 1);
 });
 
+
+/* ============================================================
+   Group 5: star and rename (protocol 23)
+   ============================================================ */
+
+/** Two connections, each recording what it was sent, tagged by key. */
+function captureSentByKey(): { key: string; msg: FrontendMsg }[] {
+  const sent: { key: string; msg: FrontendMsg }[] = [];
+  for (const key of ['k1', 'k2', 'k3']) {
+    registerRuntime({
+      key,
+      send(msg) {
+        sent.push({ key, msg });
+      },
+      subscribe() {
+        return () => undefined;
+      },
+      dispose() {
+        return undefined;
+      },
+    });
+  }
+  return sent;
+}
+
+test('star and rename go through the one child that holds the session, even a live one', () => {
+  // The opposite of archive: the live session is the core case, so a holder is
+  // the route rather than a refusal.
+  const sent = captureSentByKey();
+  install(
+    { k1: handshaken('k1', 'C:/work', 's-a'), k2: handshaken('k2', 'C:/work', 's-b') },
+    ['k1', 'k2'],
+    'k1',
+  );
+
+  useApp.getState().starSession('s-b', true);
+  useApp.getState().renameSession('s-b', 'named');
+  assert.deepEqual(sent, [
+    { key: 'k2', msg: { v: 1, t: 'session_star', session_id: 's-b', starred: true } },
+    { key: 'k2', msg: { v: 1, t: 'session_rename', session_id: 's-b', title: 'named' } },
+  ]);
+});
+
+test('star and rename fall back to the focused child when nobody holds the id', () => {
+  const sent = captureSentByKey();
+  install({ k1: handshaken('k1', 'C:/work', 's-a'), k2: handshaken('k2', 'C:/work', 's-b') }, ['k1', 'k2'], 'k2');
+
+  useApp.getState().starSession('s-old', false);
+  assert.deepEqual(sent, [
+    { key: 'k2', msg: { v: 1, t: 'session_star', session_id: 's-old', starred: false } },
+  ]);
+});
+
+test('an explicit via wins, and two holders are refused', () => {
+  const sent = captureSentByKey();
+  install(
+    {
+      k1: handshaken('k1', 'C:/work', 's-dup'),
+      k2: handshaken('k2', 'C:/work', 's-dup'),
+      k3: handshaken('k3', 'C:/work', 's-other'),
+    },
+    ['k1', 'k2', 'k3'],
+    'k3',
+  );
+
+  // Two children writing one file: no single owner to ask, so nothing is sent.
+  useApp.getState().starSession('s-dup', true);
+  useApp.getState().renameSession('s-dup', 'x');
+  assert.equal(sent.length, 0);
+
+  // One holder, but the caller names its own route.
+  useApp.getState().starSession('s-other', true, 'k1');
+  assert.deepEqual(sent, [
+    { key: 'k1', msg: { v: 1, t: 'session_star', session_id: 's-other', starred: true } },
+  ]);
+});
+
+test('rename trims and caps the title at 80 characters, counted in characters', () => {
+  const sent = captureSent();
+  install({ k1: handshaken('k1', 'C:/work', 's-1') }, ['k1'], 'k1');
+
+  useApp.getState().renameSession('s-1', '  padded  ');
+  useApp.getState().renameSession('s-1', '');
+  // 100 astral characters: 200 UTF-16 units, so a unit-based slice would cut one
+  // in half.
+  useApp.getState().renameSession('s-1', '😀'.repeat(100));
+
+  const titles = sent
+    .filter((m): m is Extract<FrontendMsg, { t: 'session_rename' }> => m.t === 'session_rename')
+    .map((m) => m.title);
+  assert.equal(titles[0], 'padded');
+  assert.equal(titles[1], '', 'an empty title clears the name');
+  assert.equal(Array.from(titles[2]).length, 80);
+  assert.equal(titles[2], '😀'.repeat(80));
+});
+
+test('the display name prefers the title, then the preview, then the fallback', () => {
+  assert.equal(sessionDisplayName({ title: 'mine', preview: 'first words' }, 'Untitled'), 'mine');
+  assert.equal(sessionDisplayName({ title: '   ', preview: 'first words' }, 'Untitled'), 'first words');
+  assert.equal(sessionDisplayName({ title: '', preview: '  ' }, 'Untitled'), 'Untitled');
+  // A row from a runtime without the field.
+  assert.equal(sessionDisplayName({ preview: 'old' }, 'Untitled'), 'old');
+});
+
+test('a list row from a runtime below protocol 23 reads as not starred and untitled', () => {
+  const [row] = projectSessionList([
+    { session_id: 's-1', messages: 1, steps: 0, todos: '', preview: 'p', modified_at: 1, archived: false },
+  ] as never);
+  assert.equal(row.starred, false);
+  assert.equal(row.title, '');
+  const [current] = projectSessionList([
+    { session_id: 's-2', messages: 1, steps: 0, todos: '', preview: 'p', modified_at: 1, archived: false, starred: true, title: 'T' },
+  ]);
+  assert.equal(current.starred, true);
+  assert.equal(current.title, 'T');
+});

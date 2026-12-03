@@ -711,6 +711,19 @@ export const en = {
      the id is still on the row (in `title`, and to the screen reader), so the
      word does not have to stand in for a fact the row already carries. */
   'lb.untitled': 'Untitled',
+  /* Starred and renamed sessions (protocol 23). The context menu is an
+     increment over the row's own archive / delete buttons, so its labels
+     repeat theirs where the action is the same. */
+  'lb.starredOnly': 'Starred only',
+  'lb.star': 'Star',
+  'lb.unstar': 'Unstar',
+  'lb.starredMark': 'Starred',
+  'lb.starredEmpty.title': 'No starred sessions',
+  'lb.starredEmpty.hint': 'Right-click a session to star it.',
+  'lb.rename': 'Rename',
+  'lb.renameLabel': 'Session name',
+  'lb.sessionMenu': 'Session actions',
+  'lb.sessionMetaNeedsNewer': 'This runtime is too old for this. It needs protocol 23 or newer.',
   'lb.emptyWorkspaces.title': 'No workspace listed',
   'lb.emptyWorkspaces.hint': 'Add the directory the runtime should work in.',
   /* The two flavours the add-workspace menu offers, and the tag a remote row

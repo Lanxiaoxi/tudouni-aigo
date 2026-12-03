@@ -95,6 +95,8 @@ function savedList(
     preview: '',
     modifiedAt: 1,
     archived: false,
+    starred: false,
+    title: '',
   }));
   useApp.setState((s) => ({
     savedSessions: {
@@ -254,7 +256,7 @@ test('an archived session still has a home, because a toast can outlive the arch
   // answered from wherever the screen is.
   localScreenWithRemoteList();
   const items = [
-    { id: '20261015-190009', messages: 1, steps: 1, todos: '', preview: '', modifiedAt: 1, archived: true },
+    { id: '20261015-190009', messages: 1, steps: 1, todos: '', preview: '', modifiedAt: 1, archived: true, starred: false, title: '' },
   ];
   useApp.setState((s) => ({
     savedSessions: {

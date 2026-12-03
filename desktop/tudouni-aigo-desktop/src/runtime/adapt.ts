@@ -263,6 +263,13 @@ export interface VmSessionListItem {
    * the same way no matter which filter the last request used.
    */
   archived: boolean;
+  /**
+   * Whether this session is starred (protocol 23). Read leniently: a runtime
+   * below 23 sends no such key, and that is "not starred", not a fault.
+   */
+  starred: boolean;
+  /** The user's own name for the session; empty when there is none (protocol 23). */
+  title: string;
 }
 
 export interface VmCompaction {
@@ -605,6 +612,10 @@ export function projectSessionList(items: SessionListItem[] | undefined): VmSess
     // missing key would otherwise read as false — which would silently hide an
     // archived session from the library's Archived tab.
     archived: bool(row.archived),
+    // Lenient on purpose: a remote workspace may run a runtime from before
+    // protocol 23, whose rows carry neither key.
+    starred: bool(row.starred),
+    title: str(row.title),
   }));
 }
 

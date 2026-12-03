@@ -11,7 +11,7 @@ import type { TKey } from '@/i18n';
 import { useTurnClock } from '@/hooks/useTurnClock';
 import { EmptyState, Progress, Tip } from '@/components/ui/kit';
 import { IdleCloseConfirm, type IdleCloseTarget } from '@/components/modals/IdleCloseConfirm';
-import { formatDuration, formatPercent, formatRelative, formatTokens } from '@/utils/format';
+import { formatDuration, formatPercent, formatRelative, formatTokens, sessionDisplayName } from '@/utils/format';
 import { savedSessionsKey } from '@/state/savedSessionsKey';
 import { WorkspaceFilter } from '@/components/board/WorkspaceFilter';
 import {
@@ -277,7 +277,10 @@ export function SessionBoard() {
             key,
             id,
             status,
-            preview: row?.preview ?? '',
+            // The card's own "no preview" wording stays (`board.noPreview`), so
+            // the helper's fallback is empty here: a custom title wins, then the
+            // runtime's preview, then nothing.
+            preview: row ? sessionDisplayName(row, '') : '',
             messages: row?.messages ?? null,
             steps: row?.steps ?? null,
             todoDone,

@@ -15,7 +15,27 @@ import { pollNow } from '../polling';
 import { selectModalVisible } from '../selectors/session';
 import { activeWorkspaceOf } from '../appView';
 
-export function modalsSlice(ctx: StoreContext): Pick<AppStore, 'answerPermission' | 'answerQuestion' | 'minimizeQuestion' | 'restoreQuestion' | 'requestSessionList' | 'resolveRuntimeBuild' | 'deleteSession' | 'archiveSession' | 'forkSession' | 'setAutopilot' | 'chooseModel' | 'chooseEffort' | 'setThinking' | 'requestBlock' | 'refreshContext' | 'enterContextView' | 'leaveContextView' | 'refreshStatus' | 'requestMcp' | 'requestSkills' | 'goalAction' | 'refreshState' | 'stopSubagent' | 'requestMemory' | 'memoryAction' | 'requestHooks' | 'saveHooks' | 'requestCodeIntel' | 'codeIntelAction' | 'requestUsage' | 'requestProbeEffort'> {
+/** Longest custom session name, in characters. The runtime enforces the same cap. */
+export const SESSION_TITLE_MAX = 80;
+
+/**
+ * Which connection a star / rename travels on, or null for "send nothing".
+ *
+ * Unlike archive, a holder is welcome: these edit metadata the holder keeps in
+ * memory and persists itself. What cannot be routed is a session two children
+ * hold, because there is no single owner to ask.
+ */
+function routeSessionMeta(
+  s: { order: string[]; sessions: AppStore['sessions']; activeKey: string | null },
+  id: string,
+  via: string | undefined,
+): string | null {
+  const holders = s.order.filter((k) => s.sessions[k]?.sessionId === id);
+  if (holders.length > 1) return null;
+  return via ?? holders[0] ?? s.activeKey;
+}
+
+export function modalsSlice(ctx: StoreContext): Pick<AppStore, 'answerPermission' | 'answerQuestion' | 'minimizeQuestion' | 'restoreQuestion' | 'requestSessionList' | 'resolveRuntimeBuild' | 'deleteSession' | 'archiveSession' | 'starSession' | 'renameSession' | 'forkSession' | 'setAutopilot' | 'chooseModel' | 'chooseEffort' | 'setThinking' | 'requestBlock' | 'refreshContext' | 'enterContextView' | 'leaveContextView' | 'refreshStatus' | 'requestMcp' | 'requestSkills' | 'goalAction' | 'refreshState' | 'stopSubagent' | 'requestMemory' | 'memoryAction' | 'requestHooks' | 'saveHooks' | 'requestCodeIntel' | 'codeIntelAction' | 'requestUsage' | 'requestProbeEffort'> {
   const { set, get, patch, patchWith, markSavedSessionsPending } = ctx;
   return {
     answerPermission(decision) {
@@ -233,6 +253,22 @@ export function modalsSlice(ctx: StoreContext): Pick<AppStore, 'answerPermission
       // runtime's next `sessions`. The filter's effect (a newly archived row
       // leaving an `active`-only list) is the runtime's to apply, before its cap.
       sendTo(key, { v: 1, t: 'session_archive', session_id: id, archived });
+    },
+
+    starSession(id, starred, via) {
+      const key = routeSessionMeta(get(), id, via);
+      if (key === null) return;
+      // No optimistic change: the flag flips with the runtime's next `sessions`.
+      sendTo(key, { v: 1, t: 'session_star', session_id: id, starred });
+    },
+
+    renameSession(id, title, via) {
+      const key = routeSessionMeta(get(), id, via);
+      if (key === null) return;
+      // Counted in characters, not UTF-16 units: the runtime caps by character
+      // too, and slicing a surrogate pair in half would send a broken name.
+      const clean = Array.from(title.trim()).slice(0, SESSION_TITLE_MAX).join('');
+      sendTo(key, { v: 1, t: 'session_rename', session_id: id, title: clean });
     },
 
     forkSession(reply, userBefore) {

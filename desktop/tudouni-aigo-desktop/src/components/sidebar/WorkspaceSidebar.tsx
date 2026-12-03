@@ -4,7 +4,10 @@ import { closeWorkspaceResources, runningTerminalCount } from '@/components/dock
 import { CloseWorkspaceConfirm, type PendingWorkspaceClose } from '@/components/dock/CloseWorkspaceConfirm';
 import { workspaceIdOf } from '@/workspaceHost';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Download, FolderPlus, Folder, MessageSquare, Network, Plus, Search, Server, RefreshCw, Trash2, Wrench, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Download, FolderPlus, Folder, MessageSquare, Network, Pencil, Plus, Search, Server, RefreshCw, Star, Trash2, Wrench, X } from 'lucide-react';
+import { ContextMenu, type MenuItem } from '@/components/dock/ContextMenu';
+import { SESSION_META_MIN_PROTOCOL } from '@/protocol/types';
+import { SESSION_TITLE_MAX } from '@/state/slices/modals';
 import {
   activeRuntime,
   activeWorkspaceOf,
@@ -28,7 +31,7 @@ import { Count, EmptyState, Tip } from '@/components/ui/kit';
 // rail's foot and the floating dock (`WorkbenchDock`, drawn when the rail is
 // folded away) read one list rather than two copies of it.
 import { useWorkbenchNav, WorkbenchDrawerBody } from '@/components/sidebar/workbenchNav';
-import { baseName, formatRelative, samePath } from '@/utils/format';
+import { baseName, formatRelative, samePath, sessionDisplayName } from '@/utils/format';
 import { AddRemoteWorkspaceModal } from '@/components/modals/AddRemoteWorkspaceModal';
 import { ManageHostsModal } from '@/components/modals/ManageHostsModal';
 
@@ -127,6 +130,8 @@ export function WorkspaceSidebar() {
   // library into "Maximum update depth exceeded" (see its comment). The key is
   // a stable primitive; the Set is derived in `useMemo`.
   const archiveSession = useApp((s) => s.archiveSession);
+  const starSession = useApp((s) => s.starSession);
+  const renameSession = useApp((s) => s.renameSession);
   const liveIdsKey = useApp(selectLiveSessionIdsKey);
   const liveIds = useMemo(
     () => new Set(liveIdsKey === '' ? [] : liveIdsKey.split('\u0001')),
@@ -237,6 +242,54 @@ export function WorkspaceSidebar() {
    *  press within the row confirms; anything else disarms. Delete is
    *  irreversible, so a single misclick must not be enough. */
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
+  /** "Starred only" view of the saved list. Local on purpose: it is a way of
+   *  looking at the list, not a fact about any session, so it is neither sent
+   *  nor persisted. */
+  const [starredOnly, setStarredOnly] = useState(false);
+  /** The row whose context menu is open, and where. The row is looked up again
+   *  by id at render time so the menu always describes the list as it is now. */
+  const [sessionMenu, setSessionMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** The menu's delete item has been pressed once. Lives with the menu, so
+   *  closing it by any route disarms it. */
+  const [menuDeleteArmed, setMenuDeleteArmed] = useState(false);
+  function closeSessionMenu() {
+    setSessionMenu(null);
+    setMenuDeleteArmed(false);
+  }
+  /** The one row being renamed in place, and its draft text. */
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  /** Set once an edit has been committed or cancelled, so the blur that follows
+   *  Enter / Esc (or the input unmounting) cannot commit a second time. */
+  const renameSettled = useRef(true);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  // Focus once the field exists. An effect rather than `autoFocus`: the context
+  // menu hands focus back to its opener as it unmounts, and that cleanup runs
+  // before this effect in the same commit, so the field gets the last word.
+  useEffect(() => {
+    if (renamingId === null) return;
+    renameInputRef.current?.focus();
+    renameInputRef.current?.select();
+  }, [renamingId]);
+  function startRename(row: { id: string; title: string }) {
+    renameSettled.current = false;
+    setRenameDraft(row.title);
+    setRenamingId(row.id);
+  }
+  function finishRename(row: { id: string; title: string }, commit: boolean, value: string) {
+    if (renameSettled.current) return;
+    renameSettled.current = true;
+    setRenamingId(null);
+    // An unchanged name is not worth a write: the runtime would persist the
+    // session file again for nothing.
+    if (commit && value.trim() !== row.title.trim()) renameSession(row.id, value);
+  }
+  // Star and rename are protocol 23. An older runtime (a remote workspace may
+  // run one) ignores both messages silently, so the items are disabled with a
+  // reason instead of appearing to work. Unknown (0, before `init`) is allowed,
+  // as the ticket controls do.
+  const metaProtocol = rt?.session?.protocol ?? 0;
+  const metaUnsupported = metaProtocol > 0 && metaProtocol < SESSION_META_MIN_PROTOCOL;
   /** The workspace row whose forget button is armed. Removal is reversible in
    *  principle (the directory is untouched), but a hover-only icon one press
    *  from the wrong row is easy to misclick, so it follows the session delete's
@@ -412,6 +465,22 @@ export function WorkspaceSidebar() {
     };
   }, []);
   const sessionSearchActive = sessionSearchOpen && sessionQuery.trim() !== '';
+  // A search hit wins over the star filter: while a word is in, the hits are the
+  // list and the saved rows are not drawn, so there is nothing to stack on.
+  const visibleSessions = useMemo(
+    () => (starredOnly ? savedSessions.active.filter((row) => row.starred) : savedSessions.active),
+    [starredOnly, savedSessions.active],
+  );
+  const menuRow = sessionMenu === null ? undefined : savedSessions.active.find((row) => row.id === sessionMenu.id);
+  // The row the menu was opened on can leave the list under it (deleted, or
+  // archived from another window); a menu for a row that is gone would act on
+  // nothing.
+  useEffect(() => {
+    if (sessionMenu !== null && menuRow === undefined) {
+      setSessionMenu(null);
+      setMenuDeleteArmed(false);
+    }
+  }, [sessionMenu, menuRow]);
   // Which saved remote workspace, if any, the active session belongs to —
   // the same "where am I" question `currentWorkspace` answers for the local
   // half, read from the session's own `remoteWorkspaceId` rather than
@@ -844,6 +913,70 @@ export function WorkspaceSidebar() {
 
         {/* Outside the fold on purpose: a dialog mounted conditionally inside a
             folded region would be unmounted while it is open. */}
+        {/* The session row's context menu: an increment over the row's own
+            archive / delete buttons, which stay for discoverability. Star and
+            rename are allowed on a live session (the runtime edits a mounted
+            session's metadata itself); archive keeps the row button's rule. */}
+        {sessionMenu !== null && menuRow !== undefined
+          ? (() => {
+              const row = menuRow;
+              const metaOff = blocked || metaUnsupported;
+              const metaTip = metaUnsupported ? t('lb.sessionMetaNeedsNewer') : undefined;
+              const live = liveIds.has(row.id);
+              const items: MenuItem[] = [
+                {
+                  id: 'star',
+                  label: row.starred ? t('lb.unstar') : t('lb.star'),
+                  icon: <Star size={13} fill={row.starred ? 'currentColor' : 'none'} />,
+                  disabled: metaOff,
+                  title: metaTip,
+                  onSelect: () => starSession(row.id, !row.starred),
+                },
+                {
+                  id: 'rename',
+                  label: t('lb.rename'),
+                  icon: <Pencil size={13} />,
+                  disabled: metaOff,
+                  title: metaTip,
+                  onSelect: () => startRename(row),
+                },
+                {
+                  id: 'archive',
+                  label: live
+                    ? t('panel.resume.archiveLive')
+                    : row.archived
+                      ? t('panel.resume.unarchive')
+                      : t('panel.resume.archive'),
+                  icon: row.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />,
+                  disabled: blockedByBoard || live,
+                  onSelect: () => archiveSession(row.id, !row.archived),
+                },
+                {
+                  // One id for both states, so the button (and its focus) is the
+                  // same element when the label turns into the confirmation.
+                  id: 'delete',
+                  label: menuDeleteArmed ? t('lb.deleteConfirm') : t('lb.deleteSession'),
+                  icon: menuDeleteArmed ? <X size={13} /> : <Trash2 size={13} />,
+                  disabled: blockedByBoard,
+                  danger: menuDeleteArmed,
+                  keepOpen: !menuDeleteArmed,
+                  onSelect: () => {
+                    if (!menuDeleteArmed) setMenuDeleteArmed(true);
+                    else deleteSession(row.id);
+                  },
+                },
+              ];
+              return (
+                <ContextMenu
+                  x={sessionMenu.x}
+                  y={sessionMenu.y}
+                  label={t('lb.sessionMenu')}
+                  items={items}
+                  onClose={closeSessionMenu}
+                />
+              );
+            })()
+          : null}
         <AddRemoteWorkspaceModal open={addRemoteOpen} onOpenChange={setAddRemoteOpen} />
         <ManageHostsModal open={hostsOpen} onOpenChange={setHostsOpen} />
         <CloseWorkspaceConfirm
@@ -871,6 +1004,23 @@ export function WorkspaceSidebar() {
                 {sessionsCollapsed ? t('lb.unfoldSessions') : t('lb.foldSessions')}
               </span>
             </button>
+            <Tip label={t('lb.starredOnly')}>
+              <button
+                type="button"
+                className={`lb-icon${starredOnly ? ' is-active' : ''}`}
+                aria-label={t('lb.starredOnly')}
+                aria-pressed={starredOnly}
+                disabled={blocked}
+                onClick={() => {
+                  // Same reason as the search button: the list lives inside the
+                  // fold, and a filter that cannot be seen is a dead control.
+                  if (!starredOnly && sessionsCollapsed) toggleSessionsCollapsed();
+                  setStarredOnly((on) => !on);
+                }}
+              >
+                <Star size={13} />
+              </button>
+            </Tip>
             <Tip label={t('lb.searchSessions')}>
               <button
                 type="button"
@@ -1091,17 +1241,44 @@ export function WorkspaceSidebar() {
                     </button>
                   </div>
                 )
+              ) : visibleSessions.length === 0 ? (
+                // Only reachable with the star filter on: the list itself is not
+                // empty (the branch above), so this is a statement about the
+                // filter, and it says how to get a row into it.
+                <div className="lb-empty-sessions">
+                  <Star size={18} className="lbes-icon" aria-hidden />
+                  <div className="lbes-title">{t('lb.starredEmpty.title')}</div>
+                  <div className="lbes-hint">{t('lb.starredEmpty.hint')}</div>
+                </div>
               ) : (
                 <div className="lb-rows">
-                  {savedSessions.active.map((item) => {
+                  {visibleSessions.map((item) => {
                     const isCurrent = item.id === currentSessionId;
                     const armed = armedDelete === item.id;
+                    const editing = renamingId === item.id;
+                    // While a row is being renamed its body is a `div`, not the
+                    // `button`: a text field inside a button hands Space and
+                    // Enter to the button, which would open the session instead
+                    // of typing. Same box, same classes, so the row does not
+                    // move. The cast only tells TypeScript which props to allow.
+                    const RowTag = (editing ? 'div' : 'button') as 'button';
                     return (
-                      <div key={item.id} className="lb-session-wrap">
-                        <button
-                          type="button"
-                          className={`lb-session${isCurrent ? ' is-current' : ''}`}
-                          disabled={blocked || isCurrent}
+                      <div
+                        key={item.id}
+                        className="lb-session-wrap"
+                        onContextMenu={(e) => {
+                          // The field keeps the platform's own menu (paste etc.).
+                          if ((e.target as HTMLElement).tagName === 'INPUT') return;
+                          e.preventDefault();
+                          if (blocked) return;
+                          setMenuDeleteArmed(false);
+                          setSessionMenu({ id: item.id, x: e.clientX, y: e.clientY });
+                        }}
+                      >
+                        <RowTag
+                          type={editing ? undefined : 'button'}
+                          className={`lb-session${isCurrent ? ' is-current' : ''}${editing ? ' is-editing' : ''}`}
+                          disabled={editing ? undefined : blocked || isCurrent}
                           aria-current={isCurrent ? 'true' : undefined}
                           // The runtime's own name for the conversation is still
                           // here, on hover, because it is what a person types at
@@ -1110,7 +1287,7 @@ export function WorkspaceSidebar() {
                           // the id is exactly the sort of fact that is needed
                           // once — when you go looking for it.
                           title={item.id}
-                          onClick={() => void openSession(item.id)}
+                          onClick={editing ? undefined : () => void openSession(item.id)}
                         >
                           <span className="lb-session-top">
                             {/* The dot is **leftmost**, not on the right: the
@@ -1127,14 +1304,56 @@ export function WorkspaceSidebar() {
                                 are the row's headline facts. A session that never
                                 spoke has no topic; it gets the design's fallback
                                 ("Untitled") rather than a blank first line. */}
-                            <span className="lb-session-preview">
-                              {item.preview.trim() !== '' ? item.preview : t('lb.untitled')}
-                            </span>
-                            <span className="lb-session-time">
-                              {item.modifiedAt === null
-                                ? t('common.unknown')
-                                : formatRelative(item.modifiedAt * 1000)}
-                            </span>
+                            {editing ? (
+                              /* Enter and blur commit, Esc cancels; an empty
+                                 value clears the custom name. Both keys are
+                                 `preventDefault`ed because the window's own Esc
+                                 handler (panel / board / interrupt) skips an
+                                 event that someone closer already took. */
+                              <input
+                                ref={renameInputRef}
+                                className="lb-session-rename-input"
+                                value={renameDraft}
+                                maxLength={SESSION_TITLE_MAX}
+                                placeholder={item.preview.trim() !== '' ? item.preview : t('lb.untitled')}
+                                aria-label={t('lb.renameLabel')}
+                                spellCheck={false}
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    finishRename(item, true, e.currentTarget.value);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    finishRename(item, false, '');
+                                  }
+                                }}
+                                onBlur={(e) => finishRename(item, true, e.currentTarget.value)}
+                              />
+                            ) : (
+                              <>
+                                <span className="lb-session-preview">
+                                  {sessionDisplayName(item, t('lb.untitled'))}
+                                </span>
+                                {item.starred ? (
+                                  <>
+                                    <Star
+                                      size={11}
+                                      fill="currentColor"
+                                      className="lb-session-star"
+                                      aria-hidden
+                                    />
+                                    <span className="sr-only">{t('lb.starredMark')}</span>
+                                  </>
+                                ) : null}
+                                <span className="lb-session-time">
+                                  {item.modifiedAt === null
+                                    ? t('common.unknown')
+                                    : formatRelative(item.modifiedAt * 1000)}
+                                </span>
+                              </>
+                            )}
                           </span>
                           {/* Both computed by the runtime. `todos` is ready-made
                               progress text, and an empty string means there is no task
@@ -1158,7 +1377,7 @@ export function WorkspaceSidebar() {
                               id is a footnote, not a title, but it is still the
                               conversation's name and the thing `/resume` takes. */}
                           <span className="lb-session-id sr-only">{item.id}</span>
-                        </button>
+                        </RowTag>
                         {/* The two per-row actions, **stacked** in a column at
                             the wrap's right edge: archive on top, delete under
                             it — the deliberate one above the irreversible one,

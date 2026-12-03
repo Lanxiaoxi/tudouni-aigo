@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/i18n"
@@ -35,6 +36,26 @@ func deltaSink(options Options) func(step int, text, reasoning string, reset boo
 // that write to happen before they return rather than at the next step boundary,
 // and both live outside this file.
 func (r *Runtime) Checkpoint() { r.checkpoint() }
+
+// EditSessionMeta implements protocol.SessionMetaEditor: one edit to the mounted
+// session's metadata, under the metadata lock, written down at once.
+//
+// It does not go through `checkpoint`, on purpose. A checkpoint also writes the
+// messages, and this can be called in the middle of a turn, when the last message
+// may be an assistant `tool_calls` whose results are not in yet; that half step
+// must reach the file only at the agent's own boundary. `SaveMetadata` appends the
+// metadata record and nothing else (see its comment), so a star or a title is on
+// disk the moment it is chosen and the turn's writes are not reordered.
+func (r *Runtime) EditSessionMeta(edit func(metadata map[string]any)) error {
+	if r.SessionValue == nil {
+		return errors.New("no session is mounted")
+	}
+	r.SessionValue.Meta().Write(edit)
+	if r.Store == nil {
+		return nil
+	}
+	return r.Store.SaveMetadata(r.SessionValue)
+}
 
 func (r *Runtime) checkpoint() {
 	if r.Store == nil || r.SessionValue == nil {

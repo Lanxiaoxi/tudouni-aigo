@@ -197,6 +197,104 @@ func (s *SessionStore) Archive(id string, archived bool) error {
 	return s.Save(session)
 }
 
+// EditMetadata applies one change to a stored session's metadata and saves it.
+//
+// It is `Archive` without the opinion: the star and the title are the same kind of
+// edit, and a function parameter says that better than a third copy of
+// load-modify-save. It is for a session **nobody has mounted**. A mounted one holds
+// its own copy of the metadata in memory, and an edit made here would be written
+// over by that copy at its next checkpoint (the watermark compares against what the
+// file holds, sees the live copy differ, and appends it) — the mounted runtime goes
+// through `SaveMetadata` instead.
+//
+// Delegated subagents are refused for the reason `Archive` refuses them.
+func (s *SessionStore) EditMetadata(id string, edit func(metadata map[string]any)) error {
+	if IsChildSessionID(id) {
+		return fmt.Errorf("%s", missingKey("store.edit_child", "name", id))
+	}
+	if !s.Exists(id) {
+		path, err := s.Path(id)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s", missingKey("store.missing_file", "path", path))
+	}
+	session, err := s.Load(id)
+	if err != nil {
+		return err
+	}
+	if session.Metadata == nil {
+		session.Metadata = map[string]any{}
+	}
+	edit(session.Metadata)
+	return s.Save(session)
+}
+
+// SaveMetadata appends the session's metadata to its file when it differs from
+// what the file holds, and writes **nothing else**.
+//
+// It exists for the mounted session, where `Save` is the wrong tool in the middle
+// of a turn: `Save` also writes the messages and the context ledger, and the
+// messages of a half-finished step (a `tool_calls` message whose results have not
+// arrived) must reach the file only at the turn's own checkpoint, or a crash leaves
+// a file the next request refuses. A metadata record has no such constraint — a
+// reader takes the last one wherever it sits among the `msg` records — so a star or
+// a new title can be saved the moment it is chosen, while the turn is still running.
+//
+// It takes the store's lock, so it is serialised against `Save`, and it advances
+// the same watermark: the next `Save` sees the metadata already written and does
+// not append it again.
+//
+// A session with no file yet has nothing to append to; the edit stays in memory and
+// the first `Save` writes it with the head record.
+func (s *SessionStore) SaveMetadata(session *Session) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	mark := s.watermark[session.SessionID]
+	if mark == nil || !mark.headSeen {
+		return nil
+	}
+	metadata := session.Meta().Snapshot()
+	key := canonicalKey(metadata)
+	if key == mark.metaKey {
+		return nil
+	}
+	path, err := s.Path(session.SessionID)
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0o600)
+	if err != nil {
+		delete(s.watermark, session.SessionID)
+		return err
+	}
+	if err := closeHalfLine(file); err != nil {
+		file.Close()
+		delete(s.watermark, session.SessionID)
+		return err
+	}
+	line, err := encodeRecord(map[string]any{
+		"v":        StateVersion,
+		"type":     RecordMeta,
+		"metadata": metadata,
+	})
+	if err == nil {
+		_, err = file.WriteString(line)
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		// Same rule as `Save`: a failed write must not convince the next one that
+		// the data is already on disk.
+		delete(s.watermark, session.SessionID)
+		return err
+	}
+	mark.metaKey = key
+	return nil
+}
+
 // Fork copies one saved session up to a chosen reply, under a fresh id, and
 // returns the new id.
 //
@@ -224,8 +322,10 @@ func (s *SessionStore) Archive(id string, archived bool) error {
 // The protocol layer joins the turn before calling.
 //
 // The copy keeps the source's system message and metadata — the same prompt,
-// the same model choice — but never its archived flag: a fork is a new, active
-// conversation, and archiving would hide it from the default list.
+// the same model choice — but none of the marks a person put on the *source*: not
+// its archived flag (a fork is a new, active conversation, and archiving would hide
+// it from the default list), not its star, and not its title, which names the
+// conversation it was chosen for. The fork falls back to the generated preview.
 func (s *SessionStore) Fork(id, reply string, userBefore int) (string, error) {
 	if IsChildSessionID(id) {
 		return "", fmt.Errorf("%s", missingKey("store.fork_child", "name", id))
@@ -278,7 +378,8 @@ func (s *SessionStore) Fork(id, reply string, userBefore int) (string, error) {
 	forked := NewEmptySession(newID)
 	forked.Messages = append([]map[string]any(nil), source.Messages[:cut+1]...)
 	for key, value := range source.Metadata {
-		if key == ArchivedKey {
+		switch key {
+		case ArchivedKey, ArchivedAtKey, StarredKey, StarredAtKey, TitleKey:
 			continue
 		}
 		forked.Metadata[key] = value

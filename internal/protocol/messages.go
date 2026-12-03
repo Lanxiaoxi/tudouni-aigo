@@ -209,7 +209,15 @@ const VERSION = 1
 // `init.ticket.notes` / `init.ticket.note_ops` (always arrays, the latter the
 // newest 50 writes) for reconciliation. Additive: a runtime below 22 ignores the
 // `notes` key and has no tool, so a front end gates sending notes on this number.
-const PROTOCOL = 22
+//
+// 23 adds session stars and titles: `session_star` (`session_id`, `starred`) and
+// `session_rename` (`session_id`, `title`) inbound, and `starred` / `title` on every
+// `sessions` row (always present: `false` / `""`). Both are metadata edits and both
+// are allowed on the mounted session, mid-turn. A starred session is kept in the
+// list even past the list's cap. Additive: a runtime below 23 silently ignores the
+// two messages and sends rows without the fields, so a front end gates the two
+// controls on this number and reads a missing field as `false` / `""`.
+const PROTOCOL = 23
 
 // Message keys used by every envelope.
 const (
@@ -227,6 +235,12 @@ const (
 	InSessionList        = "session_list"
 	InSessionDelete      = "session_delete"
 	InSessionArchive     = "session_archive"
+	// InSessionStar sets or clears a session's star (`starred`, absolute state) and
+	// InSessionRename sets or clears its title (`title`, "" clears). Both edit the
+	// session's metadata, and both are allowed on the mounted session — see
+	// `Server.editSession` for how that is made safe mid-turn.
+	InSessionStar   = "session_star"
+	InSessionRename = "session_rename"
 	// InSessionFork copies the mounted session up to a chosen reply, under a
 	// fresh id, and opens the copy. The front end names the reply by its text
 	// and by the number of user rows it drew above it (see the store's `Fork`
@@ -590,6 +604,8 @@ var RequiredKeys = map[string][]string{
 	InSessionSwitch:      {"v", "t"},
 	InSessionList:        {"v", "t"},
 	InSessionFork:        {"v", "t", "session_id", "reply"},
+	InSessionStar:        {"v", "t", "session_id", "starred"},
+	InSessionRename:      {"v", "t", "session_id", "title"},
 	InInterrupt:          {"v", "t"},
 	InSetAutopilot:       {"v", "t", "on"},
 	InSetModel:           {"v", "t", "model"},

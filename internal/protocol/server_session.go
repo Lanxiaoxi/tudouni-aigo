@@ -1,7 +1,10 @@
 package protocol
 
 import (
+	"time"
+
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/i18n"
+	"github.com/Lanxiaoxi/tudouni-aigo/internal/state"
 )
 
 // Session management: which session is mounted, and the list / archive operations
@@ -109,3 +112,115 @@ func (s *Server) archiveSession(message map[string]any) {
 	}
 }
 
+// SessionMetaEditor is the mounted runtime's own way to edit its session's
+// metadata. It is an optional interface, asserted inline, because only a runtime
+// that holds a live session can answer it; a stub without one falls back to the
+// stored-file hook.
+//
+// It exists because the two obvious routes are both wrong for the mounted session.
+// Editing the file (`Bootstrap.EditSession`) loses to the runtime's in-memory copy at
+// its next checkpoint. Joining the turn first, the way `archiveSession` does, would
+// make "star the conversation I am working in" wait for the turn to end — which is
+// the one moment a person wants the star, and a long turn is minutes.
+type SessionMetaEditor interface {
+	EditSessionMeta(edit func(metadata map[string]any)) error
+}
+
+// sessionIDArg reads `session_id` the way every session command does: absent or
+// empty is refused with a reason, a non-string is refused too, and nothing is
+// guessed. failKey is the i18n key of the command's own failure notice.
+func (s *Server) sessionIDArg(message map[string]any, failKey string) (string, bool) {
+	sessionID := ""
+	if raw, present := message["session_id"]; present && raw != nil {
+		text, ok := raw.(string)
+		if !ok {
+			s.notice("warn", "session", i18n.T("channels.session.needs_string"))
+			return "", false
+		}
+		sessionID = text
+	}
+	if sessionID == "" {
+		s.notice("warn", "session", i18n.T(failKey, "name", sessionID, "problem", "no session id was given"))
+		return "", false
+	}
+	return sessionID, true
+}
+
+// editSessionMetadata applies one metadata edit to the named session and re-sends
+// the list.
+//
+// **Mounted or not decides the route, not the caller.** The mounted session is
+// edited through the runtime (memory first, then one `meta` record appended
+// immediately, with no turn join); any other id is edited on its file. The two
+// cannot be confused because a session is mounted by exactly one runtime in this
+// process, and a session mounted by *another* process is the front end's to route
+// (the desktop sends the message down that process's own connection).
+//
+// There is no success notice. A star appears on the row and a new title replaces the
+// old one in place; a sentence under that would say what the screen already shows.
+// A failure always says so, and changes nothing.
+func (s *Server) editSessionMetadata(sessionID, failKey string, edit func(metadata map[string]any)) {
+	var err error
+	current := s.current()
+	if editor, ok := current.(SessionMetaEditor); ok && current.SessionID() == sessionID {
+		err = editor.EditSessionMeta(edit)
+	} else if s.bootstrap.EditSession == nil {
+		// Fail-closed, like a nil archiver: refuse rather than guess at one.
+		err = errNoSessionEditor
+	} else {
+		err = s.bootstrap.EditSession(sessionID, edit)
+	}
+	if err != nil {
+		s.notice("warn", "session", i18n.T(failKey, "name", sessionID, "problem", err.Error()))
+		return
+	}
+	s.sendSessions()
+}
+
+var errNoSessionEditor = errorString("this runtime cannot edit sessions")
+
+// errorString is a constant-able error: the message is the whole identity.
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+// starSession sets or clears one session's star. `starred` is an absolute state,
+// like `archived`: a resend is idempotent, and a missing or non-boolean value is
+// refused rather than read as either direction.
+func (s *Server) starSession(message map[string]any) {
+	sessionID, ok := s.sessionIDArg(message, "channels.session.star_failed")
+	if !ok {
+		return
+	}
+	starred, ok := Bool(message, "starred")
+	if !ok {
+		s.notice("warn", "session", i18n.T("channels.session.star_failed",
+			"name", sessionID, "problem", "starred must be a boolean"))
+		return
+	}
+	now := float64(time.Now().Unix())
+	s.editSessionMetadata(sessionID, "channels.session.star_failed", func(metadata map[string]any) {
+		state.SetStarred(metadata, starred, now)
+	})
+}
+
+// renameSession sets or clears one session's title. An empty `title` clears it,
+// which is the way back to the generated preview; the text is normalised by the
+// state package (folded whitespace, capped), so every front end gets the same
+// stored value whatever it sent. A missing or non-string `title` is refused: "no
+// title key" must not be read as "clear it".
+func (s *Server) renameSession(message map[string]any) {
+	sessionID, ok := s.sessionIDArg(message, "channels.session.rename_failed")
+	if !ok {
+		return
+	}
+	title, ok := String(message, "title")
+	if !ok {
+		s.notice("warn", "session", i18n.T("channels.session.rename_failed",
+			"name", sessionID, "problem", "title must be a string"))
+		return
+	}
+	s.editSessionMetadata(sessionID, "channels.session.rename_failed", func(metadata map[string]any) {
+		state.SetTitle(metadata, title)
+	})
+}

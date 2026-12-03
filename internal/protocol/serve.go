@@ -157,6 +157,7 @@ func WarmupIndex(runtime Runtime) {
 // being told.
 func Main(opener RuntimeOpener, summaries func(includeArchived bool) []map[string]any,
 	deleter func(id string) error, archiver func(id string, archived bool) error,
+	editor func(id string, edit func(metadata map[string]any)) error,
 	forker func(id, reply string, userBefore int) (string, error),
 	initialSession string, autopilot, stream, debug bool) int {
 
@@ -165,6 +166,7 @@ func Main(opener RuntimeOpener, summaries func(includeArchived bool) []map[strin
 		SessionSummaries: summaries,
 		DeleteSession:    deleter,
 		ArchiveSession:   archiver,
+		EditSession:      editor,
 		ForkSession:      forker,
 		Autopilot:        autopilot,
 		Stream:           stream,

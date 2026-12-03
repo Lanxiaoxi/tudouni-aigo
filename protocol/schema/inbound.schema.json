@@ -84,6 +84,64 @@
     },
     "required": ["v", "t", "session_id", "archived"]
   },
+  "session_star": {
+    "summary": "**收藏 / 取消收藏**一个已保存的会话（protocol 23 起）。允许作用在当前挂载的会话上，回合进行中也行。",
+    "doc": [
+      "收藏是**会话自己的一个事实**（会话文件 `meta` 记录里的 `starred` / `starred_at`），和归档同一条规矩：",
+      "跟着会话走，不是窗口偏好。它存在的理由是会话清单按创建时间排序并有上限，几天前开始、还在用的",
+      "会话会沉下去、最终掉出清单；收藏让它留在清单里（**被收藏的行不受清单上限截断**）。",
+      "",
+      "和归档不同，**它不等回合结束**：挂载的会话把元数据放在内存里，旁路改文件会在它下一次 checkpoint",
+      "被覆盖，而等回合结束意味着「给我正在聊的这个会话加星」要等到最没用的时候。所以挂载的会话由",
+      "runtime 自己改内存里的元数据并**立刻追加一条 `meta` 记录**（不写消息、不写上下文，半截的",
+      "`tool_calls` 不会提前落盘）；没挂载的会话改文件。",
+      "",
+      "回答是重发一份 `sessions`；**成功时没有 notice**（星标就在行上），失败回 `notice(code=\"session\", level=warn)`，什么都不动。",
+      "委派子代理的会话（`sub-` 前缀）被拒绝。",
+      "",
+      "旧 runtime（protocol < 23）会静默忽略这条消息，所以前端要按 `init.protocol` 门控这个控件。"
+    ],
+    "fields": {
+      "v": {"type": "integer", "const": 1},
+      "t": {"type": "string", "const": "session_star"},
+      "session_id": {
+        "type": "string",
+        "doc": "要收藏 / 取消收藏哪个会话。缺省或空串会被拒绝并说明。"
+      },
+      "starred": {
+        "type": "boolean",
+        "doc": "true = 收藏，false = 取消收藏。**绝对状态，不是开关动作**，重发是幂等的（已收藏再收藏不改 `starred_at`）。必须是布尔，缺省或不是布尔时被拒绝。"
+      }
+    },
+    "required": ["v", "t", "session_id", "starred"]
+  },
+  "session_rename": {
+    "summary": "**给会话起名 / 清除名字**（protocol 23 起）。允许作用在当前挂载的会话上，回合进行中也行。",
+    "doc": [
+      "名字存在会话元数据的 `title` 里，**和 `preview` 并排而不是覆盖它**：preview 永远是从对话里",
+      "推出来的那一行，清掉名字就把原来的行还给你。清单每一行同时带 `title`（没有则空串）和 `preview`，",
+      "显示哪个由前端决定：有 title 用 title，否则 preview。",
+      "",
+      "runtime 统一规整：空白折成一个空格、去控制字符、去首尾空白、按**字符**（不是字节）截到 80 个，",
+      "不加省略号。所以不管哪个前端发来什么，存下来的是同一个值。",
+      "",
+      "路由、回答、失败行为与 `session_star` 相同：挂载的会话不等回合、立刻落一条 `meta`；成功没有 notice。",
+      "Fork 出来的新会话**不继承**名字（它是另一场对话）。"
+    ],
+    "fields": {
+      "v": {"type": "integer", "const": 1},
+      "t": {"type": "string", "const": "session_rename"},
+      "session_id": {
+        "type": "string",
+        "doc": "要改名的会话。缺省或空串会被拒绝并说明。"
+      },
+      "title": {
+        "type": "string",
+        "doc": "新名字。**空串 = 清除名字**，恢复显示 preview。必须是字符串：缺省不会被当成「清除」，而是被拒绝。"
+      }
+    },
+    "required": ["v", "t", "session_id", "title"]
+  },
   "session_fork": {
     "summary": "**从一条回复处分叉出一个新会话**：runtime 把会话历史复制到那条回复所在**回合的末尾**，存成新 id 的文件，然后（源会话是当前挂载的会话时）挂上副本并重发开场三连。源会话原样保留。",
     "doc": [

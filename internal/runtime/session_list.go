@@ -78,15 +78,18 @@ func SessionSummaries(store *state.SessionStore, limit int, includeArchived bool
 		created  float64
 		id       string
 		archived bool
+		starred  bool
 	}
 	entries := make([]entry, 0, len(ids))
 	for _, id := range ids {
 		summary, err := store.LoadSummary(id, PreviewChars)
 		created := 0.0
 		archived := false
+		starred := false
 		if err == nil {
 			created = summary.CreatedAt
 			archived = state.IsArchived(summary.Metadata)
+			starred = state.IsStarred(summary.Metadata)
 		}
 		// Archived sessions are dropped **here**, before the sort and the cap.
 		// See the function comment: filtering after the cap would hide old
@@ -94,12 +97,25 @@ func SessionSummaries(store *state.SessionStore, limit int, includeArchived bool
 		if archived && !includeArchived {
 			continue
 		}
-		entries = append(entries, entry{summary: summary, err: err, created: created, id: id, archived: archived})
+		entries = append(entries, entry{summary: summary, err: err, created: created, id: id, archived: archived, starred: starred})
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].created > entries[j].created })
 
 	if limit > 0 && len(entries) > limit {
-		entries = entries[:limit]
+		// A star is the person saying "keep this findable", and the cap is exactly
+		// what makes an old conversation unfindable — so a starred session survives
+		// it. They are appended after the newest `limit` rows in their own
+		// creation order, which keeps the list sorted newest-first throughout (every
+		// starred row past the cap is older than every row inside it). The answer
+		// can therefore be longer than `limit`; the cap bounds the unmarked rows,
+		// not the ones somebody chose.
+		kept := entries[:limit:limit]
+		for _, item := range entries[limit:] {
+			if item.starred {
+				kept = append(kept, item)
+			}
+		}
+		entries = kept
 	}
 
 	out := make([]map[string]any, 0, len(entries))
@@ -115,6 +131,12 @@ func SessionSummaries(store *state.SessionStore, limit int, includeArchived bool
 			// archive filter needs the flag on every row, and "absent" would be a
 			// second way of saying false.
 			"archived": item.archived,
+			// The star and the person's own title, stated on every row for the same
+			// reason. `title` is "" when there is none, and it travels **beside**
+			// `preview` rather than replacing it: the preview stays what the
+			// transcript says, and clearing a title gives the row back unchanged.
+			"starred": item.starred,
+			"title":   "",
 		}
 		if item.err != nil {
 			// A file that cannot be read stays in the list with the reason in place
@@ -130,6 +152,7 @@ func SessionSummaries(store *state.SessionStore, limit int, includeArchived bool
 			continue
 		}
 		summary := item.summary
+		row["title"] = state.TitleOf(summary.Metadata)
 		row["modified_at"] = summary.ModifiedAt
 		row["messages"] = summary.Messages
 		row["steps"] = summary.Steps

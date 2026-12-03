@@ -250,3 +250,74 @@ func TestSessionSummariesArchiveRoundTripsThroughMetadata(t *testing.T) {
 		t.Error("un-archiving left archived_at behind")
 	}
 }
+
+// TestSessionSummariesKeepStarredRowsPastTheLimit: the cap is what sinks an old
+// conversation off the list, so a star has to survive it. The starred row stays after
+// the newest `limit` rows, in creation order, and a row states both its star and title.
+func TestSessionSummariesKeepStarredRowsPastTheLimit(t *testing.T) {
+	store, err := state.NewSessionStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for created := 1; created <= 5; created++ {
+		session := state.NewEmptySession(fmt.Sprintf("s%d", created))
+		session.CreatedAt = float64(created)
+		session.Append(map[string]any{"role": "user", "content": fmt.Sprintf("topic %d", created)})
+		if err := store.Save(session); err != nil {
+			t.Fatalf("save: %v", err)
+		}
+	}
+	if err := store.EditMetadata("s1", func(m map[string]any) {
+		state.SetStarred(m, true, 9)
+		state.SetTitle(m, "  the long one ")
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows := SessionSummaries(store, 2, true)
+	want := []string{"s5", "s4", "s1"}
+	if len(rows) != len(want) {
+		t.Fatalf("got %d rows, want %d (two newest plus the starred one)", len(rows), len(want))
+	}
+	for i, id := range want {
+		if rows[i]["session_id"] != id {
+			t.Errorf("row %d is %v, want %s", i, rows[i]["session_id"], id)
+		}
+	}
+	if rows[2]["starred"] != true || rows[2]["title"] != "the long one" {
+		t.Errorf("starred row states starred=%v title=%q", rows[2]["starred"], rows[2]["title"])
+	}
+	if rows[2]["preview"] != "topic 1" {
+		t.Errorf("a title replaced the preview: %q", rows[2]["preview"])
+	}
+	if rows[0]["starred"] != false || rows[0]["title"] != "" {
+		t.Errorf("an unmarked row states starred=%v title=%q", rows[0]["starred"], rows[0]["title"])
+	}
+}
+
+// A starred row that is also archived is still archived: the active view drops it
+// before the cap, so a star cannot smuggle an archived session back.
+func TestSessionSummariesStarDoesNotOverrideArchive(t *testing.T) {
+	store, err := state.NewSessionStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for created := 1; created <= 3; created++ {
+		session := state.NewEmptySession(fmt.Sprintf("s%d", created))
+		session.CreatedAt = float64(created)
+		if err := store.Save(session); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.EditMetadata("s1", func(m map[string]any) { state.SetStarred(m, true, 1) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Archive("s1", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range SessionSummaries(store, 1, false) {
+		if row["session_id"] == "s1" {
+			t.Fatal("an archived, starred session appeared in the active list")
+		}
+	}
+}

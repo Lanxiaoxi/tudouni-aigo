@@ -109,8 +109,18 @@ export const ENVELOPE_VERSION = 1;
  * unreported-turn fact, 22 ticket notes. The front end already gated on the
  * higher numbers; only this number lagged. The Workspace Host channel has its
  * own, independent version (`workspaceHost/protocol.ts`, `HOST_PROTOCOL`).
+ *
+ * **23** is starred and renamed sessions: `session_star` / `session_rename`
+ * in, and `starred` / `title` on every `sessions` row.
  */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
+
+/**
+ * The first protocol that understands `session_star` / `session_rename`. A
+ * runtime below it ignores both messages silently, so the controls that send
+ * them are disabled rather than left to do nothing.
+ */
+export const SESSION_META_MIN_PROTOCOL = 23;
 
 /* ============================================================
    Shared vocabulary
@@ -1758,6 +1768,16 @@ export interface SessionListItem {
    * `filter` (see `FrontendMsg`), which the runtime applies **before** its cap.
    */
   archived: boolean;
+  /**
+   * Whether this session is starred (protocol 23). Always on the row from a
+   * current runtime; an older one omits it, which the adapter reads as false.
+   */
+  starred: boolean;
+  /**
+   * The user's own name for the session, or an empty string when there is none
+   * (protocol 23). Empty means "show the preview", it is not a name.
+   */
+  title: string;
 }
 
 export interface SessionsMsg {
@@ -1898,6 +1918,14 @@ export type FrontendMsg =
    *  race the runtime cannot see, so **this front end gates the action** on "no
    *  live child holds this id". */
   | { v: number; t: 'session_archive'; session_id: string; archived: boolean }
+  /** Star or un-star one saved session (protocol 23). `starred` is an absolute
+   *  state, not a toggle. Unlike archive this is allowed on a session a child has
+   *  mounted: the runtime edits its in-memory metadata and then persists it. */
+  | { v: number; t: 'session_star'; session_id: string; starred: boolean }
+  /** Give one saved session a name of its own (protocol 23). An empty `title`
+   *  clears it, so the row shows its preview again. The runtime collapses
+   *  whitespace, trims, and caps the title at 80 characters. */
+  | { v: number; t: 'session_rename'; session_id: string; title: string }
   /** Fork one saved session at one of its replies: the runtime copies the
    *  conversation up to the end of that reply's turn, under a fresh id, and
    *  mounts the copy.

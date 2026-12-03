@@ -9,7 +9,7 @@ import { useT } from '@/i18n/useT';
 import { mottoOfDay } from '@/i18n';
 import { StartupNoticeLine, ChooseWorkspaceButton } from '@/components/StartupNotice';
 import { Logo } from '@/components/ui/Logo';
-import { formatPath, formatRelative } from '@/utils/format';
+import { formatPath, formatRelative, sessionDisplayName } from '@/utils/format';
 
 /**
  * §7 The first screen. Two blocks, not two pages:
@@ -205,7 +205,7 @@ export function Welcome() {
                       rail's rows use. This card is the same decision made from
                       a different screen, and two orders for one fact is one
                       order too many. */}
-                  <span className="rs-preview clamp-2">{item.preview}</span>
+                  <span className="rs-preview clamp-2">{sessionDisplayName(item, t('lb.untitled'))}</span>
                   <span className="rs-foot">
                     {/* The same pair as the rail's last line: the runtime's own
                         name for the conversation, and when it was last touched.

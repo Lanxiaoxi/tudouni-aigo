@@ -1424,6 +1424,25 @@ export interface AppStore {
    */
   archiveSession(id: string, archived: boolean, via?: string): void;
   /**
+   * Star or un-star one saved session (protocol 23). Absolute state, no
+   * optimistic change: the row flips when the runtime's next `sessions` lands.
+   *
+   * **Unlike archive, a live holder is the intended route, not a refusal.**
+   * Starring the conversation you are using is the core case, and the runtime
+   * edits a mounted session's in-memory metadata before persisting it, so it
+   * keeps the write safe itself. Route: `via`, else the one child holding the
+   * id, else the focused child. Two or more holders is ambiguous (two writers
+   * of one file), so nothing is sent.
+   */
+  starSession(id: string, starred: boolean, via?: string): void;
+  /**
+   * Give one saved session a name of its own (protocol 23); an empty string
+   * clears it. Same route and same no-optimistic-update rule as `starSession`.
+   * The title is trimmed and capped at 80 characters here as well, so what is
+   * sent is already what the runtime will keep.
+   */
+  renameSession(id: string, title: string, via?: string): void;
+  /**
    * Fork the active session at one of its replies: the runtime copies the
    * conversation up to the end of that reply's turn, under a fresh id, and
    * mounts the copy (the opening triple lands like a fresh session).

@@ -100,6 +100,12 @@ type Bootstrap struct {
 	// caller wired with a deleter but no archiver should be told archiving is
 	// unavailable rather than have it silently do nothing.
 	ArchiveSession func(id string, archived bool) error
+	// EditSession applies one change to a **stored, unmounted** session's metadata
+	// (a star, a title). A nil hook refuses, like the others. The mounted session
+	// does not come through here: its metadata lives in memory, and an edit made
+	// on the file would be overwritten at its next checkpoint, so the server asks
+	// the runtime itself (`SessionMetaEditor`).
+	EditSession func(id string, edit func(metadata map[string]any)) error
 	// ForkSession copies one saved session up to a chosen reply, under a fresh id,
 	// and returns the new id. A nil hook refuses, like the others: a front end that
 	// sends the message to a runtime that cannot fork gets a notice, not a copy
@@ -440,6 +446,12 @@ func (s *Server) Dispatch(message map[string]any) bool {
 
 	case InSessionArchive:
 		s.archiveSession(message)
+
+	case InSessionStar:
+		s.starSession(message)
+
+	case InSessionRename:
+		s.renameSession(message)
 
 	case InSessionFork:
 		s.forkSession(message)
