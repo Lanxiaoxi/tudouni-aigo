@@ -20,6 +20,7 @@ import (
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/security"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/state"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/tools"
+	"github.com/Lanxiaoxi/tudouni-aigo/internal/version"
 )
 
 // Constants governing one turn.
@@ -142,6 +143,10 @@ type Config struct {
 	MaxSteps  int
 	Autopilot bool
 	Debug     bool
+	// Frontend names the interface that started this session ("cli", "tui",
+	// "stdio", or what the parent declared). It is recorded on run_started only;
+	// empty leaves the field out.
+	Frontend string
 
 	// OnCheckpoint persists the session. It is called only between whole steps.
 	OnCheckpoint func()
@@ -557,6 +562,20 @@ func (a *Agent) runStartedData() map[string]any {
 	data := map[string]any{
 		"model":    a.Chat.ModelName(),
 		"provider": a.Chat.ProviderName(),
+		// The build that ran this turn. Analysing the logs by commit date mixed
+		// old and new behaviour: a desktop or remote workspace can keep running
+		// an older runtime long after a fix lands, so "before/after the fix" has
+		// to be read off the record, not off the calendar.
+		"runtime_version": version.Current(),
+	}
+	// What the model could call this turn. Without it "a tool was never used"
+	// and "a tool was not registered here" (a switched-off code index, a missing
+	// search key, an MCP server that did not connect) read the same in the log.
+	if a.Tools != nil {
+		data["tools"] = a.Tools.Names()
+	}
+	if a.Frontend != "" {
+		data["frontend"] = a.Frontend
 	}
 	if a.Model != nil {
 		data["thinking"] = a.Model.Thinking()
@@ -1749,6 +1768,8 @@ func (a *Agent) reportToolResult(item *prepared, durationMs int, ok bool) {
 		"status":      item.status,
 		"chars":       len([]rune(item.result)),
 		"duration_ms": durationMs,
+		// Same as on tool_call: which model this result is going back to.
+		"model": a.Chat.ModelName(),
 		// A one-line preview of the result. A front end shows a count and a
 		// duration, and neither answers "what did it actually do"; the audit
 		// line has carried this shape for debug output all along. Same limit,
@@ -1851,6 +1872,10 @@ func (a *Agent) reportToolCall(item prepared) {
 		"call_id":    item.call.ID,
 		"tool_index": item.index,
 		"arguments":  previewArguments(item.call.Arguments),
+		// The model that asked for this call. It used to be recoverable only by
+		// joining on (session, run, step) against model_call, which a reader of
+		// one event — or of a log with a missing model_call — could not do.
+		"model": a.Chat.ModelName(),
 	}
 	// Lazy: a `write_file` argument carries the whole file, and preview() walks it.
 	a.debugLazy(func() string {

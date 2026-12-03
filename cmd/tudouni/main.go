@@ -286,6 +286,31 @@ func run(argv []string) int {
 	})
 }
 
+// frontendEnv is how a `--runtime-stdio` parent says which interface it is.
+// An environment variable rather than a flag: an older runtime would refuse an
+// unknown flag and fail to start, while it simply ignores a variable.
+const frontendEnv = "TUDOUNI_FRONTEND"
+
+// frontendName is the interface recorded on run_started. In-process it is the
+// line REPL; a stdio child takes what its parent declared, cleaned to a short
+// identifier because it lands in every audit log, and "stdio" when the parent
+// declared nothing.
+func frontendName(stdio bool, declared string) string {
+	if !stdio {
+		return "cli"
+	}
+	declared = strings.TrimSpace(declared)
+	if declared == "" || len(declared) > 32 {
+		return "stdio"
+	}
+	for _, r := range declared {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return "stdio"
+		}
+	}
+	return declared
+}
+
 // interactiveTerminal reports whether both ends of this process are a terminal.
 //
 // **Both**, not just one. The full-screen interface reads keys from stdin and draws
@@ -476,6 +501,7 @@ func openRuntime(booted runtime.Booted, sessionID string,
 	value, err := runtime.OpenRuntime(runtime.Options{
 		Booted:      booted,
 		Session:     session,
+		Frontend:    frontendName(opts.stdio, os.Getenv(frontendEnv)),
 		Channels:    channels,
 		Autopilot:   opts.autopilot,
 		Debug:       opts.debug,

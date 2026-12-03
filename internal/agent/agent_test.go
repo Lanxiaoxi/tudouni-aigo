@@ -726,6 +726,73 @@ func TestCachedTokensZeroIsKeptWhenReported(t *testing.T) {
 	}
 }
 
+// run_started says which build ran the turn, what it could call and from which
+// interface; tool_call and tool_result each name the model, so neither has to
+// be joined against model_call to be read.
+func TestRunAndToolEventsCarryTheirEnvironment(t *testing.T) {
+	chat := &fakeModel{script: []model.ModelResponse{
+		toolCallResponse("call_1", "read_file", `{"path":"a.txt"}`),
+		textResponse("ok"),
+	}}
+	h := newHarness(t, chat, security.AlwaysAllow)
+	h.agent.Frontend = "tui"
+
+	if _, err := h.agent.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	var started map[string]any
+	for _, event := range h.events {
+		if event["kind"] == "run_started" {
+			started = event
+		}
+	}
+	if started == nil {
+		t.Fatal("no run_started was emitted")
+	}
+	if v, _ := started["runtime_version"].(string); v == "" {
+		t.Errorf("run_started has no runtime_version: %v", started)
+	}
+	if started["frontend"] != "tui" {
+		t.Errorf("frontend = %v, want tui", started["frontend"])
+	}
+	names, _ := started["tools"].([]string)
+	if !containsString(names, "read_file") || !containsString(names, "write_file") {
+		t.Errorf("tools = %v, want the registered tool names", started["tools"])
+	}
+	if !hasEventWith(h.events, "tool_call", "model", "fake") {
+		t.Error("tool_call does not name the model")
+	}
+	if !hasEventWith(h.events, "tool_result", "model", "fake") {
+		t.Error("tool_result does not name the model")
+	}
+}
+
+// An agent nobody told its interface leaves the field out rather than guess.
+func TestRunStartedOmitsAnUndeclaredFrontend(t *testing.T) {
+	h := newHarness(t, &fakeModel{script: []model.ModelResponse{textResponse("ok")}}, security.AlwaysAllow)
+	if _, err := h.agent.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range h.events {
+		if event["kind"] == "run_started" {
+			if _, present := event["frontend"]; present {
+				t.Fatalf("an undeclared frontend was recorded: %v", event)
+			}
+			return
+		}
+	}
+	t.Fatal("no run_started was emitted")
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
 func lastStopReason(events []map[string]any) string {
 	for index := len(events) - 1; index >= 0; index-- {
 		if events[index]["kind"] == "run_finished" {

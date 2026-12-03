@@ -2,6 +2,30 @@ package main
 
 import "testing"
 
+// The interface name lands in every run_started record, so a stdio parent's
+// declaration is kept only when it is a short identifier.
+func TestFrontendName(t *testing.T) {
+	cases := []struct {
+		stdio    bool
+		declared string
+		want     string
+	}{
+		{false, "", "cli"},
+		{false, "tui", "cli"},
+		{true, "", "stdio"},
+		{true, "tui", "tui"},
+		{true, " desktop ", "desktop"},
+		{true, "Desktop", "stdio"},
+		{true, "a b", "stdio"},
+		{true, "x\nkind:fake", "stdio"},
+	}
+	for _, c := range cases {
+		if got := frontendName(c.stdio, c.declared); got != c.want {
+			t.Errorf("frontendName(%v, %q) = %q, want %q", c.stdio, c.declared, got, c.want)
+		}
+	}
+}
+
 // TestWhichInterfaceABareInvocationGets pins the precedence of the interface flags.
 //
 // Every combination here is something a person can type, and one of them is a

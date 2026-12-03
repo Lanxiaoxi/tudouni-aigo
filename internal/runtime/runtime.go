@@ -64,6 +64,11 @@ type Options struct {
 	// the alternative is guessing that a route named in a config is one whose token
 	// this process is entitled to replace.
 	EricAI bool
+	// Frontend names the interface this session serves, for the run_started
+	// audit record: "cli" in-process, or what a `--runtime-stdio` parent
+	// declared through TUDOUNI_FRONTEND ("tui", …), "stdio" when it declared
+	// nothing.
+	Frontend string
 
 	// ShouldStop is the per-turn cancellation flag.
 	ShouldStop func() bool

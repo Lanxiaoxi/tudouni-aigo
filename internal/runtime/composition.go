@@ -652,6 +652,7 @@ func OpenRuntime(options Options) (*Runtime, error) {
 		MaxSteps:     runtimeValue.MaxSteps,
 		Autopilot:    options.Autopilot,
 		Debug:        options.Debug,
+		Frontend:     options.Frontend,
 		Clock:        security.PerfClock,
 		ShouldStop:   options.ShouldStop,
 		OnDelta:      deltaSink(options),

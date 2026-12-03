@@ -91,6 +91,10 @@ func Run(options Options) int {
 		arguments = append(arguments, "--max-steps", fmt.Sprint(options.MaxSteps))
 	}
 
+	// The child records which interface it serves on every run_started; it
+	// inherits this process's environment, so this is how it learns it is the
+	// TUI's. Only this process starts runtimes, so setting it here is local.
+	_ = os.Setenv("TUDOUNI_FRONTEND", "tui")
 	if err := client.Start(arguments); err != nil {
 		fmt.Fprintln(os.Stderr, "cannot start the runtime:", err)
 		return 2
