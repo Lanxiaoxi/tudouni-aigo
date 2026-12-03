@@ -197,6 +197,76 @@ test('rows keep the two-source rule: a window-composed message beats the verbati
   assert.match(verbatim, /\[MCP\] a verbatim sentence/);
 });
 
+/* ---------------- 4b. the peek ----------------
+ *
+ * The capsule unrolls by itself when a note arrives. What is asserted is the
+ * decision (pure) and the stylesheet that draws it; the timing lives in effects
+ * a static render cannot reach, so it is kept to two small pure functions. */
+
+import { shouldPeek, peekDuration, peekTone, PEEK_MS, PEEK_MS_ERROR } from '@/components/noticePeek';
+
+test('a note arriving in the same session peeks', () => {
+  assert.equal(shouldPeek({ key: 'a', count: 2 }, { key: 'a', count: 3 }, 1, false), true);
+});
+
+test('the first look at a capsule is backlog, not news', () => {
+  // Mounting (coming back from a board view) must not unroll for old notes.
+  assert.equal(shouldPeek(null, { key: 'a', count: 5 }, 5, false), false);
+});
+
+test('switching sessions never peeks, whatever the counts do', () => {
+  assert.equal(shouldPeek({ key: 'a', count: 1 }, { key: 'b', count: 9 }, 9, false), false);
+  assert.equal(shouldPeek({ key: 'a', count: 1 }, { key: null, count: 9 }, 9, false), false);
+});
+
+test('a list that shrank or stayed the same is not an arrival', () => {
+  assert.equal(shouldPeek({ key: 'a', count: 3 }, { key: 'a', count: 3 }, 1, false), false);
+  assert.equal(shouldPeek({ key: 'a', count: 3 }, { key: 'a', count: 0 }, 0, false), false);
+});
+
+test('a rebuild that moved the ledger with the notes has nothing unread to peek at', () => {
+  // session_load patches entries and notesReadCount together.
+  assert.equal(shouldPeek({ key: 'a', count: 1 }, { key: 'a', count: 6 }, 0, false), false);
+});
+
+test('an open popover is already showing the list', () => {
+  assert.equal(shouldPeek({ key: 'a', count: 2 }, { key: 'a', count: 3 }, 1, true), false);
+});
+
+test('a failure lingers longer than an ordinary line', () => {
+  assert.equal(peekDuration('info'), PEEK_MS);
+  assert.equal(peekDuration('warn'), PEEK_MS);
+  assert.equal(peekDuration('error'), PEEK_MS_ERROR);
+  assert.ok(PEEK_MS_ERROR > PEEK_MS);
+});
+
+test('the peek wears the tone family the list row does', () => {
+  assert.equal(peekTone('error'), 'error');
+  assert.equal(peekTone('warn'), 'warn');
+  assert.equal(peekTone('degraded'), 'warn');
+  assert.equal(peekTone('info'), null);
+  assert.equal(peekTone('compacted'), null);
+  assert.equal(peekTone('image'), null);
+});
+
+test('a freshly rendered capsule is not peeking', () => {
+  const view = selectNoticeCenter(notes(note({ id: 'n1', text: '[MCP] one' })), 0);
+  const html = renderToStaticMarkup(createElement(NoticeCapsule, { view, sessionKey: KEY }));
+  assert.doesNotMatch(html, /data-peek/);
+  assert.match(html, /nc-label">Notices</);
+});
+
+test('the peek unrolls through the same label rule as an open capsule', () => {
+  const css = noticeCss();
+  assert.match(css, /\.nc-capsule\[data-peek='true'\] \.nc-label/);
+  // The roll-up is the label's own max-width transition, so the peek must
+  // only change the *target*, never swap in a second mechanism.
+  assert.match(css, /\.nc-capsule\[data-peek='true'\] \.nc-label \{[\s\S]*?max-width: min\(360px, 60vw\)/);
+  assert.match(css, /text-overflow: ellipsis/);
+  assert.match(css, /\.nc-capsule\[data-peek='true'\]\[data-peek-tone='warn'\]/);
+  assert.match(css, /\.nc-capsule\[data-peek='true'\]\[data-peek-tone='error'\]/);
+});
+
 /* ---------------- 5. the stylesheet wiring ---------------- */
 
 test('notice-center.css exists and is imported by the entry point', () => {

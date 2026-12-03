@@ -70,12 +70,30 @@
 /* Open: the accent treatment every other "on" chip wears (`set-toggle.is-on`
    is the house rule) — subtle accent fill, accent text — so the state is
    readable from the corner of the eye while the panel is up. */
-.nc-capsule[data-state='open'] {
+.nc-capsule[data-state='open'],
+.nc-capsule[data-peek='true'] {
   padding: 0 var(--space-3);
   gap: var(--space-2);
   background: var(--accent-subtle);
   border-color: var(--accent-border);
   color: var(--accent-text);
+}
+
+/* A peek is the same unrolling, started by a note arriving rather than by a
+   press, so it wears the open treatment and only differs where it must: the
+   label carries a sentence, not the word "Notices", and a warning or failure
+   tints the whole pill the way its card in the list is tinted — findable from
+   the corner of the eye, which is the point of a glance. */
+.nc-capsule[data-peek='true'][data-peek-tone='warn'] {
+  background: var(--warning-subtle);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+
+.nc-capsule[data-peek='true'][data-peek-tone='error'] {
+  background: var(--destructive-subtle);
+  border-color: var(--destructive);
+  color: var(--destructive-text);
 }
 
 .nc-capsule .nc-label {
@@ -91,9 +109,19 @@
     opacity var(--motion-fast) var(--ease-out);
 }
 
-.nc-capsule[data-state='open'] .nc-label {
+.nc-capsule[data-state='open'] .nc-label,
+.nc-capsule[data-peek='true'] .nc-label {
   max-width: 120px;
   opacity: 1;
+}
+
+/* The peek's room: wide enough for a sentence, capped so a long diagnostic
+   cannot run under the window's left edge (the dock sits at the right, and the
+   pill grows leftwards). The rest is an ellipsis; the full text is one press
+   away in the list. */
+.nc-capsule[data-peek='true'] .nc-label {
+  max-width: min(360px, 60vw);
+  text-overflow: ellipsis;
 }
 
 .nc-capsule svg {
@@ -114,6 +142,14 @@
    panel is also answered — not only the press. */
 .nc-capsule[data-state='closed'] svg {
   animation: nc-settle var(--motion-base) var(--ease-out) 1;
+}
+
+/* A peek rings the bell too. Declared after the closed rule on purpose: the
+   two have the same specificity and a peek is a closed capsule. */
+.nc-capsule[data-peek='true'] svg {
+  color: currentColor;
+  transform-origin: 50% 1px;
+  animation: nc-ring var(--motion-slow) var(--ease-out) 1;
 }
 
 /* The unread counter. It is **absolute, on the rim**, in both states: the

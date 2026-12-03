@@ -13,7 +13,9 @@ import { useApp } from '@/state/store';
 import { activeRuntime } from '@/state/appView';
 import { selectNoticeCenter, type NoticeCenterView } from '@/state/selectors/session';
 import { frontMessageText } from '@/components/stream/frontMessageText';
+import { peekDuration, peekTone, shouldPeek, type PeekCursor } from '@/components/noticePeek';
 import { useT } from '@/i18n/useT';
+import type { Translate } from '@/i18n';
 import type { Entry, NoteEntry, NoteTone } from '@/state/entries';
 
 /**
@@ -41,16 +43,91 @@ export function NoticeCenter() {
   const entries = useApp((s) => activeRuntime(s)?.entries ?? NO_ENTRIES);
   const readCount = useApp((s) => activeRuntime(s)?.notesReadCount ?? 0);
   const view = useMemo(() => selectNoticeCenter(entries, readCount), [entries, readCount]);
+  // The peek has to tell "a note arrived" from "another session's notes were
+  // swapped in", and the key is the only thing that says which session it is.
+  const sessionKey = useApp((s) => s.activeKey);
 
-  return <NoticeCapsule view={view} />;
+  return <NoticeCapsule view={view} sessionKey={sessionKey} />;
 }
 
 const NO_ENTRIES: Entry[] = [];
 
-export function NoticeCapsule({ view }: { view: NoticeCenterView }) {
+/** The sentence a note says, by the two-source rule: a message this window
+ *  composed is worded from i18n, a runtime notice is displayed verbatim. */
+export function noteText(t: Translate, entry: NoteEntry): string {
+  return entry.message ? frontMessageText(t, entry.message) : entry.text;
+}
+
+export function NoticeCapsule({
+  view,
+  sessionKey = null,
+}: {
+  view: NoticeCenterView;
+  sessionKey?: string | null;
+}) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+
+  // The peek: when a note arrives, the capsule unrolls by itself like an
+  // opened one, shows the newest line, and rolls back up. It is a glance, not
+  // a read: the unread badge is untouched, so a peek that was missed loses
+  // nothing, and only opening the popover clears the count.
+  //
+  // `peek` is the last note a peek showed and **outlives** it. The roll-up is
+  // a transition on the text's width, so the text has to stay in the DOM until
+  // that transition ends. Clearing it with the flag would blank the capsule
+  // while it is still closing. `seq` re-keys the bell so a second note while
+  // the first is showing swings it again.
+  const [peek, setPeek] = useState<{ note: NoteEntry; seq: number } | null>(null);
+  const [peeking, setPeeking] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const cursorRef = useRef<PeekCursor | null>(null);
+
+  useEffect(() => {
+    const next: PeekCursor = { key: sessionKey, count: view.notes.length };
+    const latest = view.notes[view.notes.length - 1];
+    if (latest && shouldPeek(cursorRef.current, next, view.unread, open)) {
+      setPeek((prev) => ({ note: latest, seq: (prev?.seq ?? 0) + 1 }));
+      setPeeking(true);
+    } else if (cursorRef.current !== null && cursorRef.current.key !== next.key) {
+      // Another session came on screen: a line about the previous one must not
+      // keep rolling under it.
+      setPeeking(false);
+      setPeek(null);
+    }
+    cursorRef.current = next;
+    // Keyed on what *arrives*; `unread` and `open` are read as they were in
+    // the render that brought the note, which is exactly the moment asked about.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionKey, view.notes.length]);
+
+  // The peek ends by itself, and not while the pointer is on the capsule: a
+  // line that rolls up under the cursor cannot be clicked. Leaving restarts
+  // the full time, so the person gets to read after the pointer is gone too.
+  useEffect(() => {
+    if (!peeking || hovered || peek === null) return;
+    const id = setTimeout(() => setPeeking(false), peekDuration(peek.note.tone));
+    return () => clearTimeout(id);
+  }, [peeking, hovered, peek]);
+
+  // Opening shows the whole list, and a session load can move the ledger to
+  // "all read" under a peek that was already up — in both cases the peek is
+  // about something the person has now seen, or is no longer news.
+  useEffect(() => {
+    if (open || view.unread === 0) setPeeking(false);
+    // Dropped on open, not on roll-up: once the list has been seen the retained
+    // line has no reason to come back, and a close that began from an open
+    // popover must roll up under the plain label, not under an old note.
+    if (open) setPeek(null);
+  }, [open, view.unread]);
+
+  const showPeek = peeking && !open && peek !== null;
+  const tone = showPeek ? peekTone(peek.note.tone) : null;
+  // The label keeps the retained line while the capsule rolls back up, and is
+  // the plain name in every other state (including open, which may begin a
+  // frame before the effect above has cleared the peek).
+  const labelText = !open && peek !== null ? noteText(t, peek.note) : t('noticeCenter.label');
 
   // Opening reads everything, and so does anything that arrives while it is
   // open — the list is on screen, so "unread" would be a lie about notes the
@@ -87,10 +164,18 @@ export function NoticeCapsule({ view }: { view: NoticeCenterView }) {
           <button
             type="button"
             className="nc-capsule"
+            data-peek={showPeek ? 'true' : undefined}
+            data-peek-tone={tone ?? undefined}
             aria-label={t('noticeCenter.aria', { n: view.notes.length, unread: view.unread })}
+            // Pointer only, not focus: Radix hands focus back to the trigger
+            // when the popover closes, so a focus-held pause would keep the
+            // next peek open for ever.
+            onPointerEnter={() => setHovered(true)}
+            onPointerLeave={() => setHovered(false)}
           >
-            <Bell size={13} aria-hidden />
-            <span className="nc-label">{t('noticeCenter.label')}</span>
+            {/* Re-keyed per peek so a second note swings the bell again. */}
+            <Bell key={showPeek ? peek.seq : 'bell'} size={13} aria-hidden />
+            <span className="nc-label">{labelText}</span>
             {view.unread > 0 ? (
               <span className={view.hasWarnUnread ? 'nc-badge is-warn' : 'nc-badge'}>
                 {view.unread}
@@ -98,6 +183,12 @@ export function NoticeCapsule({ view }: { view: NoticeCenterView }) {
             ) : null}
           </button>
         </PopoverPrimitive.Trigger>
+        {/* The peek is a line that comes and goes in a few seconds; the button's
+            own name is fixed (`aria-label`), so a screen reader hears it from
+            here instead. */}
+        <span className="sr-only" role="status" aria-live="polite">
+          {showPeek ? labelText : ''}
+        </span>
       </div>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
@@ -140,6 +231,7 @@ const NOTE_TONE_CLASS: Record<NoteTone, string> = {
 
 export function NoticeRow({ entry }: { entry: NoteEntry }) {
   const t = useT();
+  const text = noteText(t, entry);
   const icon =
     entry.tone === 'degraded' ? (
       <Layers size={11} />
@@ -158,9 +250,7 @@ export function NoticeRow({ entry }: { entry: NoteEntry }) {
   return (
     <div className={`nc-row${NOTE_TONE_CLASS[entry.tone] ?? ''}`} data-code={entry.code}>
       {icon}
-      <span className="nc-text">
-        {entry.message ? frontMessageText(t, entry.message) : entry.text}
-      </span>
+      <span className="nc-text">{text}</span>
     </div>
   );
 }
