@@ -54,6 +54,11 @@
     "active": true,
     "targets": ["nsis", "deb", "appimage"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
-    "resources": ["runtime/*", "runtime/**/*", "remote-packages/*.zip", "remote-packages/*.sha256"]
+    "resources": ["runtime/*", "runtime/**/*", "remote-packages/*.zip", "remote-packages/*.sha256"],
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
   }
 }

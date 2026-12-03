@@ -158,22 +158,43 @@ pub(crate) fn resolve_remote_package(triple: &str) -> Result<PathBuf, String> {
 /// Picks the archive in `dir` whose name ends with `-<triple>.zip` — not an
 /// exact name match, because the archive's own name carries the version
 /// (`tudouni-aigo-<version>-<triple>.zip`) and this function has no reason
-/// to know what version was staged; it takes whichever one is there. A
-/// directory holding more than one archive for the same triple (an old
-/// staging left behind by a previous version) is not disambiguated here —
-/// `stage-remote-packages.mjs` always overwrites rather than accumulates,
-/// so this situation does not arise from the normal build path.
+/// to know what version was staged.
+///
+/// More than one archive for the same triple **does** happen: an NSIS
+/// upgrade-in-place overwrites the resources it ships but never removes the
+/// ones an older installer left behind, so `remote-packages/` can hold
+/// `7.0.0` next to `7.15.1`. Taking the first directory entry then picks the
+/// old one (`7.0.0` sorts before `7.15.1`), and the remote host silently gets
+/// a runtime that predates features the desktop app gates on. So the highest
+/// version wins, compared numerically per component; a name whose version
+/// does not parse loses to any that does, and only wins when it is alone.
 fn find_package_in_dir(dir: &Path, triple: &str) -> Option<PathBuf> {
     let entries = std::fs::read_dir(dir).ok()?;
     let suffix = format!("-{triple}.zip");
+    let mut best: Option<(Option<Vec<u64>>, PathBuf)> = None;
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.ends_with(&suffix) {
-            return Some(entry.path());
+        let Some(stem) = name.strip_suffix(&suffix) else { continue };
+        let version = package_version(stem);
+        let better = match &best {
+            None => true,
+            Some((current, _)) => version > *current,
+        };
+        if better {
+            best = Some((version, entry.path()));
         }
     }
-    None
+    best.map(|(_, path)| path)
+}
+
+/// The numeric version in an archive stem (`tudouni-aigo-7.15.1`): the part
+/// after the last `-`, split on `.`. `None` when any component is not a
+/// number — `Option`'s ordering puts `None` below every `Some`, which is
+/// exactly the "unparsable loses" rule `find_package_in_dir` wants.
+fn package_version(stem: &str) -> Option<Vec<u64>> {
+    let (_, version) = stem.rsplit_once('-')?;
+    version.split('.').map(|part| part.parse::<u64>().ok()).collect()
 }
 
 /// The remote twin of [`spawn`]: starts the runtime over SSH instead of as a
@@ -453,4 +474,79 @@ fn quote_shell_argument(argument: &str) -> String {
     }
     out.push('\'');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TRIPLE: &str = "x86_64-unknown-linux-musl";
+
+    fn dir_with(tag: &str, names: &[&str]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "tudouni-find-package-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in names {
+            std::fs::write(dir.join(name), b"").unwrap();
+        }
+        dir
+    }
+
+    fn picked(dir: &Path) -> Option<String> {
+        find_package_in_dir(dir, TRIPLE)
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn highest_version_wins_numerically() {
+        // 7.0.0 sorts before 7.15.1 as text; the upgrade-in-place leftover
+        // that sent an old runtime to the remote host.
+        let dir = dir_with(
+            "numeric",
+            &[
+                "tudouni-aigo-7.0.0-x86_64-unknown-linux-musl.zip",
+                "tudouni-aigo-7.15.1-x86_64-unknown-linux-musl.zip",
+                "tudouni-aigo-7.9.0-x86_64-unknown-linux-musl.zip",
+                "tudouni-aigo-9.0.0-x86_64-pc-windows-msvc.zip",
+            ],
+        );
+        assert_eq!(
+            picked(&dir).as_deref(),
+            Some("tudouni-aigo-7.15.1-x86_64-unknown-linux-musl.zip")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unparsable_version_loses_but_is_used_alone() {
+        let mixed = dir_with(
+            "mixed",
+            &[
+                "tudouni-aigo-dev-x86_64-unknown-linux-musl.zip",
+                "tudouni-aigo-6.5.0-x86_64-unknown-linux-musl.zip",
+            ],
+        );
+        assert_eq!(
+            picked(&mixed).as_deref(),
+            Some("tudouni-aigo-6.5.0-x86_64-unknown-linux-musl.zip")
+        );
+        let _ = std::fs::remove_dir_all(&mixed);
+
+        let alone = dir_with("alone", &["tudouni-aigo-dev-x86_64-unknown-linux-musl.zip"]);
+        assert_eq!(
+            picked(&alone).as_deref(),
+            Some("tudouni-aigo-dev-x86_64-unknown-linux-musl.zip")
+        );
+        let _ = std::fs::remove_dir_all(&alone);
+    }
+
+    #[test]
+    fn no_archive_for_triple_is_none() {
+        let dir = dir_with("none", &["tudouni-aigo-7.15.1-x86_64-pc-windows-msvc.zip"]);
+        assert_eq!(picked(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
