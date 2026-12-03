@@ -1,6 +1,6 @@
 # AGENT.md
 
-本项目是一个 Go 重写的 Python + Textual 智能体运行时
+本项目是一个 Go 为主写的智能体运行时 + GUI/TUI/CLI多种前端的项目
 这个文件写给在这个工作区里干活的 AI 助手
 
 ## 目录结构
@@ -138,14 +138,6 @@ Makefile 的每条 recipe 都走 `go run ./tools/release`，因为本仓库在 W
 - 大改动（新功能，或动了 `internal/protocol`、`internal/runtime`、`internal/security`、
   `internal/tools`、`internal/release`、`tools/release`、`packaging/`）：跑全量 `make test`。
 - 发版前跑全量，并且用 `make build`／`make release` 走一遍真实二进制校验。
-
-两条补充：
-
-- 涉及排版、宽度、颜色的改动，测试里要调 `withColour(t)` 强制色彩配置。没有色彩配置时
-  lipgloss 会把样式整段剥掉，宽度算错也看不出来——之前那个「选中行高亮占三行」的 bug
-  在无色渲染里完全不可见。
-- 没有 TTY 的环境看不到真实观感。要判断外观，宁可写断言（宽度、行数、转义序列），
-  不要凭猜。
 
 ## 代码约定
 
