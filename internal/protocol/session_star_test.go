@@ -239,3 +239,95 @@ func TestTheProtocolNumberCoversSessionStars(t *testing.T) {
 		t.Fatalf("PROTOCOL = %d; session stars and titles arrived in 23", PROTOCOL)
 	}
 }
+
+// TestArchivingTheMountedSessionGoesThroughTheRuntime: the live session keeps its own
+// copy of the metadata, so an archive written to the file alone would be erased at its
+// next checkpoint. The mounted id must reach the runtime, never the file hook, and it
+// must not wait for the turn.
+func TestArchivingTheMountedSessionGoesThroughTheRuntime(t *testing.T) {
+	var out strings.Builder
+	fileCalls := 0
+	server := NewServer(OpenStreams(strings.NewReader(""), &out), Bootstrap{
+		ArchiveSession: func(string, bool) error { fileCalls++; return nil },
+	})
+	turn := &editorTurnStub{started: make(chan struct{}, 1), release: make(chan struct{})}
+	server.Attach(turn)
+
+	server.startTurn("work")
+	select {
+	case <-turn.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the turn never started")
+	}
+
+	done := make(chan struct{})
+	go func() {
+		server.Dispatch(map[string]any{"v": VERSION, "t": InSessionArchive, "session_id": "parent", "archived": true})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		close(turn.release)
+		t.Fatal("archiving the mounted session waited for the running turn")
+	}
+	if !state.IsArchived(turn.metadata) {
+		t.Error("the live metadata was not archived")
+	}
+	if fileCalls != 0 {
+		t.Errorf("the file hook ran %d times for the mounted session, want 0", fileCalls)
+	}
+	messages := sentMessages(t, &out)
+	if got := countKind(messages, OutSessions); got != 1 {
+		t.Errorf("sent %d lists, want 1", got)
+	}
+	if got := len(sessionNotices(messages)); got != 1 {
+		t.Errorf("sent %d notices, want the one archive confirmation", got)
+	}
+	close(turn.release)
+	server.joinTurn()
+
+	// And back: un-archiving removes the keys rather than writing false.
+	server.Dispatch(map[string]any{"v": VERSION, "t": InSessionArchive, "session_id": "parent", "archived": false})
+	if state.IsArchived(turn.metadata) {
+		t.Error("un-archiving left the flag set")
+	}
+	if _, present := turn.metadata[state.ArchivedAtKey]; present {
+		t.Error("un-archiving left archived_at behind")
+	}
+}
+
+// TestArchivingAnotherSessionStillUsesTheFileHook: only the mounted id is special.
+func TestArchivingAnotherSessionStillUsesTheFileHook(t *testing.T) {
+	var out strings.Builder
+	var seen string
+	server := NewServer(OpenStreams(strings.NewReader(""), &out), Bootstrap{
+		ArchiveSession: func(id string, archived bool) error { seen = id; return nil },
+	})
+	stub := &editorStub{}
+	server.Attach(stub)
+
+	server.Dispatch(map[string]any{"v": VERSION, "t": InSessionArchive, "session_id": "other", "archived": true})
+
+	if seen != "other" || stub.calls != 0 {
+		t.Errorf("file hook saw %q, runtime edited %d times; want the file for 'other' and no runtime edit", seen, stub.calls)
+	}
+}
+
+// TestAFailedMountedArchiveSaysSoAndSendsNoList: nothing changed, so nothing is re-sent.
+func TestAFailedMountedArchiveSaysSoAndSendsNoList(t *testing.T) {
+	var out strings.Builder
+	server := NewServer(OpenStreams(strings.NewReader(""), &out), Bootstrap{})
+	server.Attach(&editorStub{err: errors.New("disk full")})
+
+	server.Dispatch(map[string]any{"v": VERSION, "t": InSessionArchive, "session_id": "parent", "archived": true})
+
+	messages := sentMessages(t, &out)
+	notices := sessionNotices(messages)
+	if len(notices) != 1 || notices[0]["level"] != "warn" {
+		t.Fatalf("notices = %v, want one warn", notices)
+	}
+	if got := countKind(messages, OutSessions); got != 0 {
+		t.Errorf("sent %d lists after a failed archive, want 0", got)
+	}
+}

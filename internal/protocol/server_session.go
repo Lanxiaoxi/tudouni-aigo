@@ -59,6 +59,14 @@ func (s *Server) sendSessions() {
 // "do not archive a session some running child is writing" — lives in the front
 // end, which is the only side that can see the other connections; the runtime
 // cannot know about them and must not pretend to.
+//
+// **The mounted session is edited through its runtime, not through its file.** It
+// keeps its metadata in memory, and an archive written to the file alone is
+// overwritten by that copy at the next checkpoint — the session would come back
+// un-archived after its next turn. So the flag is set on the live copy and one
+// `meta` record is appended at once (`SessionMetaEditor`), which also means there is
+// nothing to race and no turn to wait for. A runtime that cannot do that (a stub, an
+// older build) keeps the old route: join the turn, then edit the file.
 func (s *Server) archiveSession(message map[string]any) {
 	raw, present := message["session_id"]
 	sessionID := ""
@@ -82,6 +90,18 @@ func (s *Server) archiveSession(message map[string]any) {
 		return
 	}
 
+	var err error
+	if current := s.current(); current != nil && current.SessionID() == sessionID {
+		if editor, ok := current.(SessionMetaEditor); ok {
+			now := float64(time.Now().Unix())
+			err = editor.EditSessionMeta(func(metadata map[string]any) {
+				state.SetArchived(metadata, archived, now)
+			})
+			s.finishArchive(sessionID, archived, err)
+			return
+		}
+	}
+
 	if s.bootstrap.ArchiveSession == nil {
 		// Fail-closed, like a nil Factory or a nil deleter: a runtime wired without
 		// an archiver refuses rather than guessing at one.
@@ -90,15 +110,21 @@ func (s *Server) archiveSession(message map[string]any) {
 		return
 	}
 
-	// Wait the turn out before touching metadata, the way `deleteSession` waits
-	// before touching the file. The id being archived is often the *mounted*
-	// session — the desktop's card menu sends it through that session's own
-	// child — and the agent appends to this same file between steps, so a
-	// mid-turn rewrite would race the writer. With no turn running this is a
+	// Wait the turn out before touching the file, the way `deleteSession` waits.
+	// This is the route for a session that is not mounted here, or for a runtime
+	// with no editor: the agent may be appending to this same file between steps,
+	// so a mid-turn rewrite would race the writer. With no turn running this is a
 	// no-op: `turnDone` is already closed.
 	s.joinTurn()
 
-	if err := s.bootstrap.ArchiveSession(sessionID, archived); err != nil {
+	s.finishArchive(sessionID, archived, s.bootstrap.ArchiveSession(sessionID, archived))
+}
+
+// finishArchive answers an archive: a refusal with the reason, or the refreshed list
+// and a notice saying which way it went. Both routes end here so the front end sees
+// one answer whichever way the flag was written.
+func (s *Server) finishArchive(sessionID string, archived bool, err error) {
+	if err != nil {
 		s.notice("warn", "session", i18n.T("channels.session.archive_failed",
 			"name", sessionID, "problem", err.Error()))
 		return

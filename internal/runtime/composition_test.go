@@ -321,3 +321,37 @@ func TestSessionSummariesStarDoesNotOverrideArchive(t *testing.T) {
 		}
 	}
 }
+
+// TestArchiveOfTheMountedSessionSurvivesItsNextCheckpoint is the regression behind
+// routing the mounted session's archive through the runtime: the flag used to be
+// written to the file alone and the live copy erased it at the next save.
+func TestArchiveOfTheMountedSessionSurvivesItsNextCheckpoint(t *testing.T) {
+	store, err := state.NewSessionStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := state.NewEmptySession("20260101-120000")
+	session.CreatedAt = 100
+	session.Append(map[string]any{"role": "user", "content": "keep me"})
+	if err := store.Save(session); err != nil {
+		t.Fatal(err)
+	}
+	runtimeValue := &Runtime{SessionIDValue: session.SessionID, SessionValue: session, Store: store}
+
+	if err := runtimeValue.EditSessionMeta(func(m map[string]any) { state.SetArchived(m, true, 5) }); err != nil {
+		t.Fatal(err)
+	}
+	session.Append(map[string]any{"role": "assistant", "content": "next step"})
+	runtimeValue.Checkpoint()
+
+	loaded, err := store.Load(session.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.IsArchived(loaded.Metadata) {
+		t.Error("the mounted session's next checkpoint erased the archive")
+	}
+	if len(loaded.Messages) != 2 {
+		t.Errorf("the file holds %d messages, want 2", len(loaded.Messages))
+	}
+}
