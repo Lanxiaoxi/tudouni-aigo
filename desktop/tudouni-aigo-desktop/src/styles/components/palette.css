@@ -322,7 +322,7 @@
 .mp-search:focus-within {
   background: var(--bg-elevated);
   border-color: var(--accent-border);
-  box-shadow: var(--focus-ring);
+  box-shadow: none;
 }
 
 .mp-search input {

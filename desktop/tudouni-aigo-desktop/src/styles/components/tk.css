@@ -62,7 +62,7 @@
 
 .tk-search:focus-within {
   border-color: var(--accent-border);
-  box-shadow: var(--focus-ring);
+  box-shadow: none;
 }
 
 /* The toolbar: the filter strip and the row's three trailing controls on one

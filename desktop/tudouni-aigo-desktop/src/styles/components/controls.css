@@ -241,7 +241,7 @@
 .input:focus-within,
 .input:focus {
   border-color: var(--accent-border);
-  box-shadow: var(--focus-ring);
+  box-shadow: none;
 }
 
 .input input {

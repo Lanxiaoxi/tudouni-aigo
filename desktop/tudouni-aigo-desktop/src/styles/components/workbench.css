@@ -608,13 +608,15 @@
   background: var(--bg-card);
 }
 
-/* Focus: the accent edge plus the ring, one language for every field. */
+/* Focus: the accent edge alone, one language for every field. The outer ring
+   was dropped on request — it read as a heavy green halo; the 1px edge still
+   tells keyboard users where focus is. */
 .cfg-input:focus,
 .cfg-textarea:focus,
 .tk-select:focus-visible {
   outline: none;
   border-color: var(--accent-border);
-  box-shadow: var(--focus-ring);
+  box-shadow: none;
 }
 
 .cfg-input:disabled,
