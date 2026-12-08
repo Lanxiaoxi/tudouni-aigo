@@ -120,7 +120,7 @@
    pill grows leftwards). The rest is an ellipsis; the full text is one press
    away in the list. */
 .nc-capsule[data-peek='true'] .nc-label {
-  max-width: min(360px, 60vw);
+  max-width: min(480px, 80vw);
   text-overflow: ellipsis;
 }
 

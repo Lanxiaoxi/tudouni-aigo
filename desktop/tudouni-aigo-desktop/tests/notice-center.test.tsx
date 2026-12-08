@@ -261,7 +261,7 @@ test('the peek unrolls through the same label rule as an open capsule', () => {
   assert.match(css, /\.nc-capsule\[data-peek='true'\] \.nc-label/);
   // The roll-up is the label's own max-width transition, so the peek must
   // only change the *target*, never swap in a second mechanism.
-  assert.match(css, /\.nc-capsule\[data-peek='true'\] \.nc-label \{[\s\S]*?max-width: min\(360px, 60vw\)/);
+  assert.match(css, /\.nc-capsule\[data-peek='true'\] \.nc-label \{[\s\S]*?max-width: min\(480px, 80vw\)/);
   assert.match(css, /text-overflow: ellipsis/);
   assert.match(css, /\.nc-capsule\[data-peek='true'\]\[data-peek-tone='warn'\]/);
   assert.match(css, /\.nc-capsule\[data-peek='true'\]\[data-peek-tone='error'\]/);
