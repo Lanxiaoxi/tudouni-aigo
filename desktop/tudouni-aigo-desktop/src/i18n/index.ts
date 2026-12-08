@@ -2585,7 +2585,6 @@ export const en = {
   'panel.memory.discard': 'Discard',
   'panel.memory.proposed': 'proposed {when}',
   'panel.memory.read': 'Read',
-  'panel.memory.hide': 'Hide',
   'panel.memory.updated': 'updated {when}',
   'panel.memory.chars': '{n} chars',
   'panel.memory.recalled': 'recalled {n}× · last {when}',

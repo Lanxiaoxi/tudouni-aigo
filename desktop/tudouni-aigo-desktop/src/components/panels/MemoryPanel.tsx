@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { ChevronDown, CircleAlert, Folder, FolderOpen, Minus, Plus, RotateCw, ShieldQuestion, Trash2 } from 'lucide-react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { BookOpen, CircleAlert, Folder, FolderOpen, Minus, Plus, RotateCw, ShieldQuestion, Trash2, X } from 'lucide-react';
 import type { TKey } from '@/i18n';
 import { useT } from '@/i18n/useT';
 import type {
@@ -81,8 +82,9 @@ export function MemoryPanel() {
   // second press, the same rule session deletion and terminal kill follow.
   const [armed, setArmed] = useState<{ id: string; reason: string } | null>(null);
 
-  // The candidate whose body is expanded. One at a time: the point of the fold is
-  // that the queue stays readable as a queue.
+  // The id (candidate or entry) whose body is open in the reader window. The body
+  // used to unfold inside the rail, which is 232–340px wide: a long memory was a
+  // 220px scroll box in a column, and reading it meant losing the queue around it.
   const [reading, setReading] = useState<string | null>(null);
 
   // Which half of the rail is showing. `null` means "nobody chose yet": the queue
@@ -94,6 +96,18 @@ export function MemoryPanel() {
   const entries = snapshot?.entries ?? [];
   const candidates = snapshot?.candidates ?? [];
   const activeTab = railTab ?? (candidates.length > 0 ? 'review' : 'record');
+  // Resolved from the snapshot on every render rather than stored as a copy: a
+  // publish or a rebuild answers with a fresh snapshot, and if the row is gone the
+  // window closes with it instead of showing a body that is no longer on record.
+  const readerTarget: ReaderTarget | null =
+    reading === null
+      ? null
+      : (() => {
+          const candidate = candidates.find((c) => c.id === reading);
+          if (candidate !== undefined) return { kind: 'candidate' as const, candidate };
+          const entry = entries.find((e) => e.id === reading);
+          return entry !== undefined && entry.body ? { kind: 'entry' as const, entry } : null;
+        })();
   const dirty = useMemo(() => draft !== null && snapshot !== null && !sameConfig(draft, snapshot.config), [draft, snapshot]);
 
   function patchDraft(patch: Partial<MemoryConfig>) {
@@ -178,6 +192,7 @@ export function MemoryPanel() {
       }
     >
       <PanelBody>
+        <MemoryReader target={readerTarget} onClose={() => setReading(null)} />
         <div className="wm-page">
           {/* **The refusal banner.** It is drawn from `memoryProblem`, not from a
             * notice, because the panel is a modal layer: a notice explaining a failed
@@ -341,10 +356,7 @@ export function MemoryPanel() {
                           <CandidateItem
                             key={candidate.id}
                             candidate={candidate}
-                            open={reading === candidate.id}
-                            onToggle={() =>
-                              setReading(reading === candidate.id ? null : candidate.id)
-                            }
+                            onRead={() => setReading(candidate.id)}
                             onApprove={() =>
                               memoryAction('publish', { proposal_id: candidate.id })
                             }
@@ -385,10 +397,7 @@ export function MemoryPanel() {
                               key={entry.id}
                               entry={entry}
                               usageSince={snapshot?.usage_since ?? ''}
-                              open={reading === entry.id}
-                              onToggle={() =>
-                                setReading(reading === entry.id ? null : entry.id)
-                              }
+                              onRead={() => setReading(entry.id)}
                               armed={armed?.id === entry.id ? armed : null}
                               onArm={() => setArmed({ id: entry.id, reason: '' })}
                               onConfirm={(reason) => {
@@ -611,16 +620,42 @@ function SliderRow({
 /* ============================================================
    One proposal.
    ============================================================ */
+function candidateOpLabel(
+  candidate: MemoryCandidateRow,
+  t: ReturnType<typeof useT>,
+): string {
+  return candidate.op === 'update'
+    ? t('panel.memory.op.update', { id: candidate.target_id })
+    : candidate.op === 'deprecate'
+      ? t('panel.memory.op.deprecate', { id: candidate.target_id })
+      : t('panel.memory.op.create');
+}
+
+/** The button that opens the reader window. One shape for both lists, so a
+ *  proposal and a record say "read" the same way. */
+function ReadButton({ onClick }: { onClick: () => void }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      className="btn btn-outline btn-compact wm-read"
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      <BookOpen size={12} aria-hidden />
+      {t('panel.memory.read')}
+    </button>
+  );
+}
+
 function CandidateItem({
   candidate,
-  open,
-  onToggle,
+  onRead,
   onApprove,
   onDiscard,
 }: {
   candidate: MemoryCandidateRow;
-  open: boolean;
-  onToggle: () => void;
+  onRead: () => void;
   onApprove: () => void;
   onDiscard: () => void;
 }) {
@@ -629,12 +664,7 @@ function CandidateItem({
   // memory, rewriting one, and retiring one — and approving is one click away from
   // all three. It rides the meta line rather than a badge: this row has two
   // decisions in it already, and a third chip would out-shout them.
-  const opLabel =
-    candidate.op === 'update'
-      ? t('panel.memory.op.update', { id: candidate.target_id })
-      : candidate.op === 'deprecate'
-        ? t('panel.memory.op.deprecate', { id: candidate.target_id })
-        : t('panel.memory.op.create');
+  const opLabel = candidateOpLabel(candidate, t);
 
   return (
     <div className="wm-cand">
@@ -642,35 +672,8 @@ function CandidateItem({
       <div className="wm-cand-meta">
         <span className="wm-cand-time">{t('panel.memory.proposed', { when: relativeStamp(candidate.created_at) })}</span>
         <span className="wm-cand-op">{opLabel}</span>
-        <button type="button" className="wm-read" aria-expanded={open} onClick={onToggle}>
-          {open ? t('panel.memory.hide') : t('panel.memory.read')}
-          <ChevronDown size={12} className={`wm-read-caret${open ? ' is-open' : ''}`} />
-        </button>
+        <ReadButton onClick={onRead} />
       </div>
-
-      {open ? (
-        <>
-          <pre className="wm-body scroll-fade">{candidate.body}</pre>
-          <div className="wm-cand-detail">
-            <span
-              className={`wm-conf wm-conf-${candidate.confidence}`}
-              title={t('panel.memory.confidenceHint')}
-            >
-              {t(confidenceKey(candidate.confidence))}
-            </span>
-            {candidate.triggers.length === 0 ? (
-              <span className="wm-trigger">{t('panel.memory.noTriggers')}</span>
-            ) : (
-              candidate.triggers.map((trigger) => (
-                <span key={trigger} className="wm-trigger">
-                  {trigger}
-                </span>
-              ))
-            )}
-          </div>
-          {candidate.reason ? <div className="wm-cand-detail">{candidate.reason}</div> : null}
-        </>
-      ) : null}
 
       <div className="wm-cand-actions">
         <button type="button" className="btn btn-primary" onClick={onApprove}>
@@ -685,13 +688,119 @@ function CandidateItem({
 }
 
 /* ============================================================
+   The reader window.
+   ============================================================ */
+type ReaderTarget =
+  | { kind: 'candidate'; candidate: MemoryCandidateRow }
+  | { kind: 'entry'; entry: MemoryEntryRow };
+
+/**
+ * A memory's full body in its own window, over the panel.
+ *
+ * It is a nested Radix dialog, so Esc and the mask close *this* window and leave
+ * the panel under it alone (the dismissable-layer stack sends both to the top
+ * layer only). It is read-only on purpose: the decision buttons stay on the row,
+ * where the queue is, and closing the window returns to exactly that row.
+ */
+function MemoryReader({
+  target,
+  onClose,
+}: {
+  target: ReaderTarget | null;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const row = target === null ? null : target.kind === 'candidate' ? target.candidate : target.entry;
+  const body =
+    target === null ? '' : target.kind === 'candidate' ? target.candidate.body : (target.entry.body ?? '');
+  const meta: string[] = [];
+  if (target?.kind === 'candidate') {
+    meta.push(t('panel.memory.proposed', { when: relativeStamp(target.candidate.created_at) }));
+    meta.push(candidateOpLabel(target.candidate, t));
+    meta.push(t('panel.memory.chars', { n: target.candidate.chars.toLocaleString('en-US') }));
+  } else if (target?.kind === 'entry') {
+    meta.push(`${target.entry.id} r${target.entry.revision}`);
+    meta.push(t('panel.memory.updated', { when: relativeStamp(target.entry.updated_at) }));
+    meta.push(t('panel.memory.chars', { n: target.entry.chars.toLocaleString('en-US') }));
+  }
+  const triggers = row?.triggers ?? [];
+  const tags = row?.tags ?? [];
+  const scopes = target?.kind === 'entry' ? target.entry.scope_paths : [];
+  const reason = target?.kind === 'candidate' ? target.candidate.reason : '';
+
+  return (
+    <DialogPrimitive.Root
+      open={target !== null}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="overlay-mask" />
+        <DialogPrimitive.Content className="dialog wm-reader">
+          <div className="dialog-head">
+            <div className="grow">
+              <DialogPrimitive.Title className="dialog-title">{row?.title ?? ''}</DialogPrimitive.Title>
+              <DialogPrimitive.Description className="dialog-desc wm-reader-meta">
+                {meta.join(' · ')}
+              </DialogPrimitive.Description>
+            </div>
+            <DialogPrimitive.Close asChild>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label={t('panel.close')}>
+                <X size={14} />
+              </button>
+            </DialogPrimitive.Close>
+          </div>
+          <div className="dialog-body scroll-fade wm-reader-body">
+            <pre className="wm-body wm-body-full">{body}</pre>
+            {row !== null ? (
+              <div className="wm-cand-detail">
+                <span
+                  className={`wm-conf wm-conf-${row.confidence}`}
+                  title={t('panel.memory.confidenceHint')}
+                >
+                  {t(confidenceKey(row.confidence))}
+                </span>
+                {triggers.length === 0 ? (
+                  <span className="wm-trigger">{t('panel.memory.noTriggers')}</span>
+                ) : (
+                  triggers.map((trigger) => (
+                    <span key={trigger} className="wm-trigger">
+                      {trigger}
+                    </span>
+                  ))
+                )}
+              </div>
+            ) : null}
+            {scopes.length > 0 || tags.length > 0 ? (
+              <div className="wm-entry-facts">
+                {scopes.map((path) => (
+                  <span key={path} className="mono">
+                    {path}
+                  </span>
+                ))}
+                {tags.map((tag) => (
+                  <span key={tag} className="wm-tag">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {reason ? <div className="wm-cand-detail">{reason}</div> : null}
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+/* ============================================================
    One memory on record.
    ============================================================ */
 function EntryItem({
   entry,
   usageSince,
-  open,
-  onToggle,
+  onRead,
   armed,
   onArm,
   onCancel,
@@ -700,8 +809,7 @@ function EntryItem({
 }: {
   entry: MemoryEntryRow;
   usageSince: string;
-  open: boolean;
-  onToggle: () => void;
+  onRead: () => void;
   armed: { id: string; reason: string } | null;
   onArm: () => void;
   onCancel: () => void;
@@ -752,8 +860,6 @@ function EntryItem({
         <div className="wm-entry-triggers">{entry.triggers.join(' · ')}</div>
       )}
 
-      {open && entry.body ? <pre className="wm-body scroll-fade">{entry.body}</pre> : null}
-
       {armed === null ? (
         <div className="wm-entry-actions">
           <button type="button" className="wm-action" onClick={onArm}>
@@ -764,12 +870,7 @@ function EntryItem({
             * long it was and offered no way to read it, so a person was asked to
             * retire a memory they could not look at. Hidden, not disabled, when
             * there is nothing to show (an older runtime, or an unreadable file). */}
-          {entry.body ? (
-            <button type="button" className="wm-read" aria-expanded={open} onClick={onToggle}>
-              {open ? t('panel.memory.hide') : t('panel.memory.read')}
-              <ChevronDown size={12} className={`wm-read-caret${open ? ' is-open' : ''}`} />
-            </button>
-          ) : null}
+          {entry.body ? <ReadButton onClick={onRead} /> : null}
         </div>
       ) : (
         <div className="wm-arm">

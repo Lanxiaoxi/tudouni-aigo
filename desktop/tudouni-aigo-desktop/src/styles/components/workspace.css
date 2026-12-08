@@ -486,31 +486,43 @@
   color: var(--fg-faint);
 }
 
+/* "Read" is a real button (`.btn .btn-outline .btn-compact`) that opens the reader
+   window; this only pins it to the trailing edge of its row and keeps it from
+   being squeezed by a long op label. */
 .wm-read {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
   flex: none;
   margin-left: auto;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--fg-secondary);
-  font-family: var(--font-sans);
-  font-size: var(--text-caption);
-  cursor: pointer;
 }
 
-.wm-read:hover {
-  color: var(--fg);
+/* ---- the reader window ---- */
+
+.dialog.wm-reader {
+  width: min(760px, calc(100vw - 48px));
+  max-height: calc(100vh - 96px);
+  background: var(--bg-card);
 }
 
-.wm-read-caret {
-  transition: transform var(--motion-fast) var(--ease-out);
+.wm-reader .dialog-head {
+  padding: 24px var(--wb-pad, 28px) 12px;
 }
 
-.wm-read-caret.is-open {
-  transform: rotate(180deg);
+.wm-reader .dialog-title {
+  overflow-wrap: anywhere;
+}
+
+.wm-reader-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--wb-pad, 28px) var(--wb-pad, 28px);
+}
+
+/* The window is the scroller, so the body is not capped the way the in-rail one
+   was. */
+.wm-body.wm-body-full {
+  max-height: none;
+  overflow: visible;
+  padding: var(--space-3);
 }
 
 .wm-cand-actions {

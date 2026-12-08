@@ -121,7 +121,6 @@ export const zhPart5: Record<string, string> = {
   'panel.memory.discard': '丢弃',
   'panel.memory.proposed': '提案于 {when}',
   'panel.memory.read': '阅读',
-  'panel.memory.hide': '收起',
   'panel.memory.updated': '更新于 {when}',
   'panel.memory.chars': '{n} 字符',
   'panel.memory.recalled': '召回 {n} 次 · 最近 {when}',
