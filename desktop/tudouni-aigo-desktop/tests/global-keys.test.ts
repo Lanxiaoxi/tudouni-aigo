@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isReloadKey } from '@/hooks/useGlobalKeys';
+import { isBoardKey, isReloadKey } from '@/hooks/useGlobalKeys';
 
 function key(name: string, mods: { ctrl?: boolean; meta?: boolean; shift?: boolean } = {}) {
   return {
@@ -21,6 +21,17 @@ function key(name: string, mods: { ctrl?: boolean; meta?: boolean; shift?: boole
     ctrlKey: mods.ctrl === true,
     metaKey: mods.meta === true,
     shiftKey: mods.shift === true,
+  };
+}
+
+function altKey(
+  name: string,
+  mods: { ctrl?: boolean; meta?: boolean; shift?: boolean; alt?: boolean; code?: string } = {},
+) {
+  return {
+    ...key(name, mods),
+    code: mods.code,
+    altKey: mods.alt !== false,
   };
 }
 
@@ -72,3 +83,29 @@ test('Ctrl+N is not a reload key: it is the new-session shortcut', () => {
   // Shift must not route it to a different claim either.
   assert.equal(isReloadKey(key('n', { ctrl: true, shift: true })), false);
 });
+
+/* ---- Alt+`: the session board's key ---- */
+
+test('Alt+` is the board key, by key or by physical code', () => {
+  assert.equal(isBoardKey(altKey('`')), true);
+  // A layout that needs a dead key for the backtick reports `Dead`, but the
+  // physical key is still Backquote.
+  assert.equal(isBoardKey(altKey('Dead', { code: 'Backquote' })), true);
+});
+
+test('the board key needs Alt, and nothing else held', () => {
+  assert.equal(isBoardKey(altKey('`', { alt: false })), false, 'a bare backtick is typing');
+  // AltGr arrives as Ctrl+Alt on Windows: that is a layout typing a character.
+  assert.equal(isBoardKey(altKey('`', { ctrl: true })), false, 'Ctrl+Alt is AltGr');
+  assert.equal(isBoardKey(altKey('`', { meta: true })), false);
+  // Alt+Shift is the OS input-language switch.
+  assert.equal(isBoardKey(altKey('`', { shift: true })), false);
+});
+
+test('the board key does not claim other Alt combinations or the Dock terminal key', () => {
+  assert.equal(isBoardKey(altKey('Tab')), false);
+  assert.equal(isBoardKey(altKey('1')), false);
+  // Ctrl+` is the Dock terminal's, and must stay the Dock's.
+  assert.equal(isBoardKey(altKey('`', { alt: false, ctrl: true })), false);
+});
+

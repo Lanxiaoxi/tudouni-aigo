@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import {
   activeRuntime,
+  railBlocked,
+  selectBoardAvailable,
   selectModalVisible,
   selectPhase,
   selectSavedSessionsOf,
@@ -30,6 +32,33 @@ export function isReloadKey(e: {
 }): boolean {
   const mod = e.ctrlKey || e.metaKey;
   return e.key === 'F5' || (mod && ['r', 'p'].includes(e.key.toLowerCase()));
+}
+
+/**
+ * Is this key press `Alt+\``, the session board's shortcut?
+ *
+ * A pure predicate for the same reason as `isReloadKey`: the answer depends only
+ * on which modifiers are held, and the ones that must *not* match are the
+ * interesting half.
+ *
+ *   - **Ctrl disqualifies, which is what keeps AltGr typing.** On Windows AltGr
+ *     arrives as Ctrl+Alt, and a European layout types characters with it; the
+ *     Dock's shortcuts refuse `altKey` for the mirror-image reason.
+ *   - **Shift disqualifies.** Alt+Shift is Windows' input-language switch, and
+ *     Alt+Shift+\` types `~` on a US layout: neither is a request for the board.
+ *   - **`code` as well as `key`**, because a layout that needs a dead key for the
+ *     backtick reports `key: 'Dead'` while the physical key is still Backquote.
+ */
+export function isBoardKey(e: {
+  key: string;
+  code?: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): boolean {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+  return e.key === '`' || e.code === 'Backquote';
 }
 
 /** The class the transcript's scroll region carries. Named here so the guard
@@ -196,6 +225,30 @@ export function useGlobalKeys(): void {
        * it, so these keys stay live too. The held request itself is untouched
        * by all of them: nothing here answers anything. */
       if (selectModalVisible(s)) return;
+
+      /* ---- Alt+`: show or hide the session board ----
+       *
+       * The same act as the session bar's board button and the rail's foot
+       * (`toggleBoard('sessions')`), and **gated by the same two questions**, so
+       * the key and the button cannot disagree about when there is something to
+       * press: `railBlocked` (a panel or a drawn prompt owns the screen — the
+       * button is `disabled` there too) and `selectBoardAvailable` (the
+       * workspace has a child to answer for the board). With the board already
+       * up the second question is skipped, exactly as the button skips it: that
+       * press is the way back.
+       *
+       * Swallowed even when it does nothing, and `repeat` is ignored: holding
+       * the keys would otherwise flip the board open and shut at the OS's key
+       * repeat rate. It sits after the modal check above, so a blocking prompt
+       * still blocks it, and after the Dock terminal guard, so a shell that has
+       * focus keeps `Alt+\`` for itself like every other non-Dock key. */
+      if (isBoardKey(e)) {
+        e.preventDefault();
+        if (e.repeat || railBlocked(s)) return;
+        if (s.board !== 'sessions' && !selectBoardAvailable(s)) return;
+        s.toggleBoard('sessions');
+        return;
+      }
 
       /* ---- Workspace Dock: Ctrl+Shift+D / E / G and Ctrl+` ----
        *

@@ -128,6 +128,9 @@ export function SessionBar({ canFind }: { canFind: boolean }) {
         className={`sb-board${sessionBoardOpen ? ' is-active' : ''}`}
         aria-label={t('board.title')}
         aria-pressed={sessionBoardOpen}
+        // `Alt+\`` is handled by `useGlobalKeys` under the same two gates this
+        // button's `disabled` uses, so the advertised key and the press agree.
+        aria-keyshortcuts="Alt+`"
         // The same condition the rail's foot draws, from the same selector:
         // inert while a panel or a drawn prompt owns the screen, and otherwise
         // available whenever the workspace has a child to answer for it —
