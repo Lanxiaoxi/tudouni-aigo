@@ -624,9 +624,13 @@ export interface MemoryConfig {
   note_chars: number;
 }
 
-/** One published memory, as the panel lists it. No body: rows are a list, and the
- *  body is what `memory_get` is for. `chars` is its size, which is how a person
- *  decides whether opening it is worth it. */
+/** One published memory, as the panel lists it. `chars` is the body's size, which
+ *  is how a person decides whether opening it is worth it.
+ *
+ *  `body` is optional on purpose: a runtime from before the panel could read a
+ *  record does not send it, and "absent" must not be drawn as "empty" — the row
+ *  just has no Read button. It is also empty when the entry's file could not be
+ *  read for the snapshot, which `chars: 0` already says. */
 export interface MemoryEntryRow {
   id: string;
   revision: number;
@@ -637,6 +641,7 @@ export interface MemoryEntryRow {
   tags: string[];
   scope_paths: string[];
   chars: number;
+  body?: string;
 }
 
 /** One proposal waiting for review.

@@ -625,7 +625,35 @@
    fold instead of overflowing, and the muted tone of metadata. */
 .wm-entry-meta {
   flex-wrap: wrap;
+  /* The shared KV group spreads its cells with `space-between`, which is right
+     for `label ····· value` and wrong here: three short facts joined by a dot
+     were being flung to opposite ends of the rail, so the dots floated in gaps
+     of 40px. They read as one sentence, so they sit together. */
+  justify-content: flex-start;
+  column-gap: var(--space-2);
+  row-gap: 0;
   color: var(--fg-muted);
+}
+
+/* The record row's action line: the quiet "Deprecate" at the leading edge and
+   "Read" at the trailing one, so the two verbs are never mistaken for one. */
+.wm-entry-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* A scoped path is a fact about the row, not its heading: at the global `.mono`
+   size it outweighed the title above it. */
+.wm-entry-facts .mono {
+  font-size: var(--text-caption);
+  color: var(--fg-secondary);
+}
+
+/* An opened record: the body sits between the facts and the actions. */
+.wm-entry > .wm-body {
+  margin-top: 2px;
 }
 
 .wm-entry-meta > span + span::before {

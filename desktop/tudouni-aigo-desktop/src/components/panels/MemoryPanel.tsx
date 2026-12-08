@@ -384,6 +384,10 @@ export function MemoryPanel() {
                             <EntryItem
                               key={entry.id}
                               entry={entry}
+                              open={reading === entry.id}
+                              onToggle={() =>
+                                setReading(reading === entry.id ? null : entry.id)
+                              }
                               armed={armed?.id === entry.id ? armed : null}
                               onArm={() => setArmed({ id: entry.id, reason: '' })}
                               onConfirm={(reason) => {
@@ -684,6 +688,8 @@ function CandidateItem({
    ============================================================ */
 function EntryItem({
   entry,
+  open,
+  onToggle,
   armed,
   onArm,
   onCancel,
@@ -691,6 +697,8 @@ function EntryItem({
   onReason,
 }: {
   entry: MemoryEntryRow;
+  open: boolean;
+  onToggle: () => void;
   armed: { id: string; reason: string } | null;
   onArm: () => void;
   onCancel: () => void;
@@ -740,11 +748,25 @@ function EntryItem({
         <div className="wm-entry-triggers">{entry.triggers.join(' · ')}</div>
       )}
 
+      {open && entry.body ? <pre className="wm-body scroll-fade">{entry.body}</pre> : null}
+
       {armed === null ? (
-        <button type="button" className="wm-action" onClick={onArm}>
-          <Trash2 size={11} />
-          {t('panel.memory.deprecate')}
-        </button>
+        <div className="wm-entry-actions">
+          <button type="button" className="wm-action" onClick={onArm}>
+            <Trash2 size={11} />
+            {t('panel.memory.deprecate')}
+          </button>
+          {/* A record's body used to be unreachable from here: the row said how
+            * long it was and offered no way to read it, so a person was asked to
+            * retire a memory they could not look at. Hidden, not disabled, when
+            * there is nothing to show (an older runtime, or an unreadable file). */}
+          {entry.body ? (
+            <button type="button" className="wm-read" aria-expanded={open} onClick={onToggle}>
+              {open ? t('panel.memory.hide') : t('panel.memory.read')}
+              <ChevronDown size={12} className={`wm-read-caret${open ? ' is-open' : ''}`} />
+            </button>
+          ) : null}
+        </div>
       ) : (
         <div className="wm-arm">
           {/* Retiring is a proposal, not a deletion: the note moves to `archive/`

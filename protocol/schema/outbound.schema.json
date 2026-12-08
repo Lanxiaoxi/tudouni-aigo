@@ -470,7 +470,7 @@
         "type": "object",
         "doc": [
           "**kind=memory 有**。工作区记忆面板的**全量**快照：`root`（记忆目录）、`config`（生效的设置）、",
-          "`entries`（`[{id, revision, title, updated_at, confidence, triggers, tags, scope_paths, chars}]`）、",
+          "`entries`（`[{id, revision, title, updated_at, confidence, triggers, tags, scope_paths, chars, body}]`；`body` 是已发布记忆的正文，旧 runtime 没有这一格）、",
           "`candidates`（待审核的提案 `[{id, op, target_id, expected_revision, title, created_at, confidence, triggers, tags, body, chars, reason}]`）、",
           "`index`（`{entries, built_at, rebuilt, problem}`）、`problem`（runtime 自己写的整句）、`unreadable`（读不出来的文件）。",
           "**全量而非增量**，理由和 `terminals` / `mcp_servers` 一样：前端每次按全量重画，省掉「增量怎么合并」那一整类 bug。",

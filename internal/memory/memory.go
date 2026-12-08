@@ -327,6 +327,11 @@ type EntryRow struct {
 	Tags       []string `json:"tags"`
 	ScopePaths []string `json:"scope_paths"`
 	Chars      int      `json:"chars"`
+	// Body travels with the row so a person can read what they are about to
+	// deprecate. It is the same trade the candidate rows already make: the snapshot
+	// is one message, and a second round trip per row would reintroduce the window
+	// in which a row and its body disagree.
+	Body string `json:"body"`
 }
 
 // CandidateRow is one proposal awaiting review.
@@ -376,8 +381,10 @@ func (w *Workspace) Snapshot() Snapshot {
 	entries := make([]EntryRow, 0, len(w.index.Entries))
 	for _, row := range w.index.Entries {
 		chars := 0
+		body := ""
 		if entry, err := w.repo.load(w.repo.entriesDir(), row.ID); err == nil {
-			chars = len([]rune(entry.Body))
+			body = entry.Body
+			chars = len([]rune(body))
 		}
 		entries = append(entries, EntryRow{
 			ID:         row.ID,
@@ -389,6 +396,7 @@ func (w *Workspace) Snapshot() Snapshot {
 			Tags:       nonNil(row.Tags),
 			ScopePaths: nonNil(row.ScopePaths),
 			Chars:      chars,
+			Body:       body,
 		})
 	}
 	sort.SliceStable(entries, func(i, j int) bool {

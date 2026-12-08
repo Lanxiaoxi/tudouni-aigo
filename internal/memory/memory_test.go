@@ -568,7 +568,7 @@ func TestProposeRejectsUnknownConfidence(t *testing.T) {
 func TestSnapshotDescribesBothDirectories(t *testing.T) {
 	workspace := openWorkspace(t)
 	publish(t, workspace, Proposal{
-		Op: OpCreate, Title: "published", Body: "b", Triggers: []string{"a"},
+		Op: OpCreate, Title: "published", Body: "the published body", Triggers: []string{"a"},
 		Confidence: ConfidenceVerified,
 	})
 	if _, err := workspace.Propose(Proposal{Op: OpCreate, Title: "waiting", Body: "b"}); err != nil {
@@ -578,6 +578,12 @@ func TestSnapshotDescribesBothDirectories(t *testing.T) {
 	snapshot := workspace.Snapshot()
 	if len(snapshot.Entries) != 1 || snapshot.Entries[0].Title != "published" {
 		t.Fatalf("entries = %+v", snapshot.Entries)
+	}
+	// The panel's Read button for a record row draws this; without it a memory on
+	// record could be deprecated but never read.
+	// Trimmed: the entry is a Markdown file, so the stored body ends in a newline.
+	if got := strings.TrimSpace(snapshot.Entries[0].Body); got != "the published body" {
+		t.Errorf("entry body = %q, want the published body", got)
 	}
 	if len(snapshot.Candidates) != 1 || snapshot.Candidates[0].Title != "waiting" {
 		t.Fatalf("candidates = %+v", snapshot.Candidates)
