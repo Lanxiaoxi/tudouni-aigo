@@ -29,6 +29,7 @@ export const zhPart5: Record<string, string> = {
   'key.sidebar': '折叠或展开侧边栏',
   'key.leftbar': '折叠或展开工作区侧边栏',
   'key.palette': '打开命令面板',
+  'key.new': '在当前工作区新建会话',
   'key.skills': '打开技能面板',
   'key.edit': '行首/行尾、删除单词/行、单词移动',
   'key.pick': '在面板中确认 / 关闭 / 数字选择',

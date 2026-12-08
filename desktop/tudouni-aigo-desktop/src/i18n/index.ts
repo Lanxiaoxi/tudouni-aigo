@@ -2432,6 +2432,7 @@ export const en = {
   'key.sidebar': 'Collapse or expand the sidebar',
   'key.leftbar': 'Collapse or expand the workspace sidebar',
   'key.palette': 'Open the command palette',
+  'key.new': 'New session in the current workspace',
   'key.skills': 'Open the skills panel',
   'key.edit': 'Line start/end, delete word/line, word move',
   'key.pick': 'Confirm / close / numeric pick in a panel',

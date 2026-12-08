@@ -1183,6 +1183,7 @@ const KEY_ROWS: Array<{ keys: string[]; label: TKey }> = [
   { keys: ['Ctrl', 'B'], label: 'key.sidebar' },
   { keys: ['Ctrl', 'L'], label: 'key.leftbar' },
   { keys: ['Ctrl', 'K'], label: 'key.palette' },
+  { keys: ['Ctrl', 'N'], label: 'key.new' },
   { keys: ['Ctrl', 'S'], label: 'key.skills' },
   // Above `Ctrl+\\`, and next to the other `Ctrl` letters: the transcript's find
   // belongs with the window's other keys, and the help table is the only place a

@@ -283,6 +283,15 @@ export function useGlobalKeys(): void {
             s.toggleQuiet();
             return;
           }
+          case 'n': {
+            // A new session of the active workspace. Same act as `/new`: with
+            // one process per conversation this **opens** a child rather than
+            // switching the running one, so a turn in progress keeps running
+            // unseen. `n` is free — nothing else claims it.
+            e.preventDefault();
+            void s.openSession(null);
+            return;
+          }
           default:
             break;
         }

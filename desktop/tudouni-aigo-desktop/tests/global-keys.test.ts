@@ -65,3 +65,10 @@ test('Ctrl+F is not a reload key any more: it is the transcript find', () => {
   assert.equal(isReloadKey(key('f', { ctrl: true })), false);
   assert.equal(isReloadKey(key('F', { ctrl: true, shift: true })), false);
 });
+
+test('Ctrl+N is not a reload key: it is the new-session shortcut', () => {
+  assert.equal(isReloadKey(key('n', { ctrl: true })), false);
+  assert.equal(isReloadKey(key('n', { meta: true })), false);
+  // Shift must not route it to a different claim either.
+  assert.equal(isReloadKey(key('n', { ctrl: true, shift: true })), false);
+});
