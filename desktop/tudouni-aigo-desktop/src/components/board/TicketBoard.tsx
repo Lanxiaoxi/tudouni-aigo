@@ -1543,7 +1543,9 @@ function useTicketDrag(
     }
     for (const lane of root.querySelectorAll<HTMLElement>('[data-lane]')) {
       const laneBox = lane.getBoundingClientRect();
-      if (x < laneBox.left || x > laneBox.right) continue;
+      // Inside the lane only: a pointer above or below it is not "near the
+      // edge", and the negative distance would otherwise always read as such.
+      if (x < laneBox.left || x > laneBox.right || y < laneBox.top || y > laneBox.bottom) continue;
       if (y - laneBox.top < EDGE_PX) lane.scrollTop -= EDGE_SPEED;
       else if (laneBox.bottom - y < EDGE_PX) lane.scrollTop += EDGE_SPEED;
     }
@@ -1614,8 +1616,12 @@ function useTicketDrag(
         return { ...current, x: event.clientX, y: event.clientY, over };
       });
       // Outside the updater: scrolling is a side effect of the pointer moving,
-      // not something a render pass may redo.
-      autoScroll(event.clientX, event.clientY);
+      // not something a render pass may redo. Only while a card is in flight:
+      // an ordinary hover over the board's header must never turn the lanes.
+      const inFlight = dragRef.current;
+      if (inFlight !== null && inFlight.pointerId === event.pointerId) {
+        autoScroll(event.clientX, event.clientY);
+      }
     }
 
     function up(event: PointerEvent): void {
