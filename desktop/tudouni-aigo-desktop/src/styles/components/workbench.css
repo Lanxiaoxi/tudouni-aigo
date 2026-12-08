@@ -186,10 +186,21 @@
   color: var(--fg);
 }
 
+/* The popover surface renders the title as a <span>; give it the h2's block
+   behaviour. `:where()` keeps the specificity at zero so the variants that set
+   their own display (`.tk-title`, `.pc-title`: flex rows) still win. */
+:where(.wb-head-text > span.dialog-title) {
+  display: block;
+}
+
 /* The one-line description under the title: 12/400, one shade down, and it is
    allowed to be a sentence — the sheet's "一句话说明" is the whole reason the
    title no longer carries it. */
 .dialog-desc {
+  /* Block on purpose: inside the status bar's popover the shell draws the title
+     and this description as <span>s (no Dialog primitives there), which would
+     otherwise flow inline on one line and run together. */
+  display: block;
   margin-top: 3px;
   font-size: var(--text-compact);
   font-weight: 400;
