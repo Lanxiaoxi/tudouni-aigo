@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Square } from 'lucide-react';
 import { EditorContent, ReactNodeViewRenderer, useEditor, type Editor } from '@tiptap/react';
 import Document from '@tiptap/extension-document';
@@ -14,6 +14,7 @@ import { Tip } from '@/components/ui/kit';
 import { PlusMenu } from '@/components/chrome/PlusMenu';
 import { TokenChip } from '@/components/chrome/TokenChip';
 import { TokenNode, docToDraft, draftToContent, fragmentToDraft, offsetToPos, posToOffset } from '@/components/chrome/composerDoc';
+import { GhostSuggest, setGhostText } from '@/components/chrome/ghostSuggest';
 import { registerComposer } from '@/components/chrome/composerBridge';
 import { handleComposerPaste } from '@/hooks/useClipboardPaste';
 
@@ -82,12 +83,14 @@ export function Composer() {
   const promptKey = workspace === '' ? null : promptHistoryKey(workspace, remoteWorkspaceId);
   const prompts = usePromptHistory(promptKey, workspace, remoteWorkspaceId);
   // The completion replaces the whole draft, so it is only offered while the
-  // caret is at the end of it.
+  // caret is at the end of it. An IME composition is in flight: the intermediate
+  // text is not the person's intent, so no ghost until it commits.
   const [caretAtEnd, setCaretAtEnd] = useState(true);
+  const [composing, setComposing] = useState(false);
   const suggestion = useMemo(() => {
-    if (blocked || running || composerNotice !== null || dragging || !caretAtEnd) return null;
+    if (blocked || running || composing || composerNotice !== null || dragging || !caretAtEnd) return null;
     return suggestPrompt(draft, prompts);
-  }, [blocked, running, composerNotice, dragging, caretAtEnd, draft, prompts]);
+  }, [blocked, running, composing, composerNotice, dragging, caretAtEnd, draft, prompts]);
 
   /** The last string the editor itself produced — see the header. */
   const emitted = useRef<string>(draft);
@@ -117,6 +120,7 @@ export function Composer() {
       }),
       Placeholder.configure({ placeholder: () => placeholderRef.current }),
       UndoRedo,
+      GhostSuggest,
     ],
     content: draftToContent(draft),
     editorProps: {
@@ -127,6 +131,16 @@ export function Composer() {
         spellcheck: 'false',
       },
       handleKeyDown: (_view, event) => onKey(event),
+      handleDOMEvents: {
+        compositionstart: () => {
+          setComposing(true);
+          return false;
+        },
+        compositionend: () => {
+          setComposing(false);
+          return false;
+        },
+      },
       handlePaste: (_view, event) => {
         const ed = editorRef.current;
         if (ed === null) return false;
@@ -185,6 +199,22 @@ export function Composer() {
       if (ed) applyPendingCaret(ed);
     });
   }
+
+  /**
+   * Drive the ghost text: after every commit, set or clear the decoration so it
+   * lands before the browser paints. A layout effect — not `useEffect` — is what
+   * avoids a flash of empty space between the keystroke and the grey text.
+   */
+  useLayoutEffect(() => {
+    if (!editor) return;
+    if (suggestion === null) {
+      setGhostText(editor, null, 0);
+      return;
+    }
+    const pos = editor.state.selection.head;
+    const remainder = suggestion.text.slice(docToDraft(editor.state.doc).length);
+    setGhostText(editor, remainder, pos);
+  });
 
   /**
    * Load a draft written by someone other than the editor. Without the

@@ -1229,6 +1229,16 @@
   margin: 0;
 }
 
+/* Ghost-text completion: the untyped remainder of a suggestion, painted at the
+   caret by a ProseMirror widget decoration. `--fg-faint` is the same rung the
+   placeholder uses; `pointer-events: none` and `user-select: none` keep it as
+   scenery — Tab accepts, clicking does not land inside the ghost. */
+.composer .cp-input .cp-editor .cp-ghost {
+  color: var(--fg-faint);
+  pointer-events: none;
+  user-select: none;
+}
+
 /* The placeholder: Tiptap's extension marks the empty first paragraph with
    `is-editor-empty` and the text in `data-placeholder`. */
 .composer .cp-input .cp-editor p.is-editor-empty:first-child::before {
