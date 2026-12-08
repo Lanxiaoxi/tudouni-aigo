@@ -57,8 +57,10 @@
   height: var(--control-h);
   padding: 0 var(--space-2);
   min-width: 200px;
-  flex: 1 1 220px;
-  max-width: 320px;
+  /* No grow: with grow, the box soaked up whatever the result count left
+     free, so its width changed with every filter tab (the count's text and
+     whether it wraps differ per tab). It only shrinks on a very narrow panel. */
+  flex: 0 1 260px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
@@ -156,6 +158,10 @@
 
 .tkb-result-count {
   margin-left: auto;
+  /* Wide enough for the longest tail ("0 in Needs you") so whether it wraps to
+     its own row does not depend on which tab is selected. */
+  min-width: 112px;
+  text-align: right;
   font-size: var(--text-caption);
   color: var(--fg-muted);
 }
