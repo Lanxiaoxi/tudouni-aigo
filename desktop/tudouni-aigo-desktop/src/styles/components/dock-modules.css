@@ -154,6 +154,26 @@
   color: var(--fg-muted);
 }
 
+/* material-icon-theme glyphs (see explorer/fileIcon.tsx). They carry their own
+   colours, so `color` above does not reach them. 16px in a 14px slot would
+   push the name; the slot is widened instead of shrinking the artwork. */
+.dock-tree-icon:has(.dock-tree-icon-img) {
+  width: 16px;
+}
+
+.dock-tree-icon-img {
+  display: block;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+
+/* A few icons have a light-theme twin; both are rendered and the theme picks. */
+:root[data-theme="light"] .dock-tree-icon-img.is-dark-only,
+:root:not([data-theme="light"]) .dock-tree-icon-img.is-light-only {
+  display: none;
+}
+
 .dock-tree-name {
   flex: 0 1 auto;
   min-width: 0;

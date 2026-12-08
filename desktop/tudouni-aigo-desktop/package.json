@@ -19,6 +19,7 @@
     "runtime:stage-remote": "node scripts/stage-remote-packages.mjs",
     "version:bump": "node scripts/bump-version.mjs",
     "version:check": "node scripts/bump-version.mjs --check",
+    "icons:files": "node scripts/gen-file-icons.mjs",
     "installer": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1",
     "tauri": "tauri"
   },
@@ -56,6 +57,7 @@
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "@vitejs/plugin-react": "^4.3.4",
+    "material-icon-theme": "5.41.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"
   }

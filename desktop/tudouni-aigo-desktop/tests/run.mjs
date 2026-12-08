@@ -516,6 +516,9 @@ const SUITES = [
   // An OS drop on the Explorer's tree: a folder row is the target, a file row
   // targets its folder, blank space is the root.
   'explorer-drop.test.ts',
+  // The Explorer's per-type icons: material-icon-theme's lookup order, and
+  // that every id in the generated tables ships as an SVG.
+  'file-icons.test.ts',
 ];
 
 rmSync(outDir, { recursive: true, force: true });

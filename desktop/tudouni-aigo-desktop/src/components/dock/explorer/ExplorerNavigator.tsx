@@ -8,9 +8,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  File as FileIcon,
-  Folder,
-  FolderOpen,
   GitCompare,
   Paperclip,
   RefreshCw,
@@ -51,6 +48,7 @@ import { isBool, usePersistedPref } from '../dockPrefs';
 import { beginPathDrag, dragJustEnded } from './dragFile';
 import { registerExplorerDrop, type ExplorerDropTarget } from './explorerDrop';
 import { gitLetterLabel } from '../git/letters';
+import { TreeIcon } from './fileIcon';
 
 const SEARCH_DEBOUNCE_MS = 200;
 const SEARCH_LIMIT = 200;
@@ -694,7 +692,7 @@ function TreeItem({ row, inSearch, selected, dropping, focusable, letter, change
         {isDir && !inSearch ? row.expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : null}
       </span>
       <span className="dock-tree-icon" aria-hidden="true">
-        {isDir ? row.expanded ? <FolderOpen size={14} /> : <Folder size={14} /> : <FileIcon size={14} />}
+        <TreeIcon name={row.name} isDir={isDir} expanded={row.expanded} />
       </span>
       <span className="dock-tree-name">{row.name}</span>
       {parent !== '' ? <span className="dock-tree-parent">{parent}</span> : null}
