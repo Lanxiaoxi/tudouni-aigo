@@ -229,6 +229,12 @@ func (r *Runtime) recall(trigger string, query memory.Query, limit int) {
 	if added == nil {
 		added = []string{}
 	}
+	// Per-memory recall statistics for the panel ("which of these never helps").
+	// Only what was actually delivered counts, so a memory already injected earlier
+	// in this turn is not counted twice. A failure here is bookkeeping, not memory.
+	if err := r.WorkspaceMemory.RecordRecall(added); err != nil {
+		r.memory.noteProblem("[memory] recall statistics: " + err.Error())
+	}
 	r.onEvent(audit.Event(audit.KindMemoryRecall, r.SessionIDValue, "", 0, map[string]any{
 		"trigger":  trigger,
 		"ids":      added,

@@ -641,6 +641,10 @@ export interface MemoryEntryRow {
   tags: string[];
   scope_paths: string[];
   chars: number;
+  /** Recall statistics (usage.json). Optional: an older runtime does not send them,
+   *  and "absent" must not be drawn as "never recalled". */
+  recall_count?: number;
+  last_recalled_at?: string;
   body?: string;
 }
 
@@ -686,6 +690,8 @@ export interface MemorySnapshot {
   entries: MemoryEntryRow[];
   candidates: MemoryCandidateRow[];
   index: MemoryIndexStatus;
+  /** When recall counting began; "" before the first recall, absent on older runtimes. */
+  usage_since?: string;
   problem: string;
   unreadable: string[];
 }

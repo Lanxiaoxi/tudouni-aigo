@@ -384,6 +384,7 @@ export function MemoryPanel() {
                             <EntryItem
                               key={entry.id}
                               entry={entry}
+                              usageSince={snapshot?.usage_since ?? ''}
                               open={reading === entry.id}
                               onToggle={() =>
                                 setReading(reading === entry.id ? null : entry.id)
@@ -688,6 +689,7 @@ function CandidateItem({
    ============================================================ */
 function EntryItem({
   entry,
+  usageSince,
   open,
   onToggle,
   armed,
@@ -697,6 +699,7 @@ function EntryItem({
   onReason,
 }: {
   entry: MemoryEntryRow;
+  usageSince: string;
   open: boolean;
   onToggle: () => void;
   armed: { id: string; reason: string } | null;
@@ -727,6 +730,7 @@ function EntryItem({
         </span>
         <span>{t('panel.memory.updated', { when: relativeStamp(entry.updated_at) })}</span>
         <span>{t('panel.memory.chars', { n: entry.chars.toLocaleString('en-US') })}</span>
+        <RecallFact entry={entry} usageSince={usageSince} />
       </div>
       {entry.scope_paths.length > 0 || entry.tags.length > 0 ? (
         <div className="wm-entry-facts">
@@ -837,6 +841,48 @@ function confidenceKey(confidence: MemoryConfidence): TKey {
 function stepBy(value: number, delta: number, limit: Limit): number {
   const next = Math.min(limit.max, Math.max(limit.min, value + delta));
   return Math.round(next * 100) / 100;
+}
+
+/** Days without a recall after which a record row is flagged as idle. */
+const IDLE_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The row's recall statistic, and the idle flag that is the reason it exists.
+ *
+ * The clock for "idle" starts at the latest of: the last recall, the memory's own
+ * `updated_at`, and when counting began. Without the last two, every memory written
+ * before this build — or published yesterday — would be flagged on day one for a
+ * silence that says nothing about its triggers.
+ */
+function RecallFact({ entry, usageSince }: { entry: MemoryEntryRow; usageSince: string }) {
+  const t = useT();
+  // An older runtime sends no statistics; absent is not "never recalled".
+  if (entry.recall_count === undefined) return null;
+
+  const count = entry.recall_count;
+  const last = entry.last_recalled_at ?? '';
+  const stamps = [last, entry.updated_at, usageSince]
+    .map((value) => Date.parse(value))
+    .filter((value) => !Number.isNaN(value));
+  const quietSince = stamps.length > 0 ? Math.max(...stamps) : NaN;
+  const idleDays = Number.isNaN(quietSince) ? 0 : Math.floor((Date.now() - quietSince) / DAY_MS);
+  // Before counting has begun at all (`usage_since` empty) nothing can be idle.
+  const idle = usageSince !== '' && idleDays >= IDLE_DAYS;
+
+  const text =
+    count > 0
+      ? t('panel.memory.recalled', { n: String(count), when: relativeStamp(last) })
+      : t('panel.memory.neverRecalled');
+  return (
+    <span
+      className={idle ? 'wm-recall-idle' : undefined}
+      title={usageSince ? t('panel.memory.idleHint', { since: shortStamp(usageSince) }) : undefined}
+    >
+      {text}
+      {idle ? ` · ${t('panel.memory.idle', { days: String(idleDays) })}` : null}
+    </span>
+  );
 }
 
 /** `2` → `2`, `0.5` → `0.5`. The config's own granularity is a tenth. */

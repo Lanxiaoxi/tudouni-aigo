@@ -195,6 +195,75 @@ func TestProposalIsNotAMemoryUntilPublished(t *testing.T) {
 	}
 }
 
+// TestRecallStatisticsReachThePanel: recalls are counted per memory, survive a
+// re-open, and never touch the Markdown that is the fact.
+func TestRecallStatisticsReachThePanel(t *testing.T) {
+	dir := t.TempDir()
+	workspace, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	used := publish(t, workspace, Proposal{Op: OpCreate, Title: "used", Body: "b", Triggers: []string{"gradle"}})
+	unused := publish(t, workspace, Proposal{Op: OpCreate, Title: "unused", Body: "b", Triggers: []string{"maven"}})
+
+	before, _ := os.Stat(filepath.Join(workspace.Root(), "entries", used.ID+".md"))
+	if snapshot := workspace.Snapshot(); snapshot.UsageSince != "" {
+		t.Errorf("usage_since = %q before any recall, want empty", snapshot.UsageSince)
+	}
+	// Duplicates inside one call count once; ids that are not ids are ignored.
+	if err := workspace.RecordRecall([]string{used.ID, used.ID, "../x"}); err != nil {
+		t.Fatalf("RecordRecall: %v", err)
+	}
+	if err := workspace.RecordRecall([]string{used.ID}); err != nil {
+		t.Fatalf("RecordRecall: %v", err)
+	}
+
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("re-Open: %v", err)
+	}
+	snapshot := reopened.Snapshot()
+	if snapshot.UsageSince == "" {
+		t.Error("usage_since is empty after recalls")
+	}
+	rows := map[string]EntryRow{}
+	for _, row := range snapshot.Entries {
+		rows[row.ID] = row
+	}
+	if got := rows[used.ID]; got.RecallCount != 2 || got.LastRecalledAt == "" {
+		t.Errorf("used memory = count %d last %q, want 2 and a stamp", got.RecallCount, got.LastRecalledAt)
+	}
+	if got := rows[unused.ID]; got.RecallCount != 0 || got.LastRecalledAt != "" {
+		t.Errorf("unused memory = count %d last %q, want 0 and empty", got.RecallCount, got.LastRecalledAt)
+	}
+	after, _ := os.Stat(filepath.Join(workspace.Root(), "entries", used.ID+".md"))
+	if before == nil || after == nil || !before.ModTime().Equal(after.ModTime()) {
+		t.Error("recording a recall rewrote the memory file")
+	}
+	if snapshot.Index.Rebuilt {
+		t.Error("recording a recall made the index stale")
+	}
+}
+
+// TestCorruptUsageDoesNotBreakTheSnapshot: statistics are bookkeeping.
+func TestCorruptUsageDoesNotBreakTheSnapshot(t *testing.T) {
+	workspace := openWorkspace(t)
+	publish(t, workspace, Proposal{Op: OpCreate, Title: "t", Body: "b"})
+	if err := os.WriteFile(filepath.Join(workspace.Root(), usageFileName), []byte("{nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := workspace.Snapshot()
+	if len(snapshot.Entries) != 1 || snapshot.Entries[0].RecallCount != 0 {
+		t.Fatalf("snapshot with a corrupt usage file = %+v", snapshot.Entries)
+	}
+	if err := workspace.RecordRecall([]string{snapshot.Entries[0].ID}); err != nil {
+		t.Fatalf("RecordRecall over a corrupt file: %v", err)
+	}
+	if got := workspace.Snapshot().Entries[0].RecallCount; got != 1 {
+		t.Errorf("count after recovering = %d, want 1", got)
+	}
+}
+
 func TestRejectLeavesNothing(t *testing.T) {
 	workspace := openWorkspace(t)
 	id, err := workspace.Propose(Proposal{Op: OpCreate, Title: "nope", Body: "body"})

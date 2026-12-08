@@ -619,6 +619,12 @@
   color: var(--warning-text);
 }
 
+/* A memory nobody has recalled for a while: a prompt to rewrite its triggers or
+   retire it, so it borrows the warning tone without becoming an alarm. */
+.wm-recall-idle {
+  color: var(--warning-text);
+}
+
 /* The row's facts are a KV line in this design, so the shared `.wm-entry-meta`
    group in `workbench.css` owns the layout (display, the space between the label
    and its value, the size). Kept here: the wrap, so three facts on a narrow rail

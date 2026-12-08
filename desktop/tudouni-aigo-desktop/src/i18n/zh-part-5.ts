@@ -124,6 +124,11 @@ export const zhPart5: Record<string, string> = {
   'panel.memory.hide': '收起',
   'panel.memory.updated': '更新于 {when}',
   'panel.memory.chars': '{n} 字符',
+  'panel.memory.recalled': '召回 {n} 次 · 最近 {when}',
+  'panel.memory.neverRecalled': '从未召回',
+  'panel.memory.idle': '已 {days} 天未召回',
+  'panel.memory.idleHint':
+    '自 {since} 起统计。长期不被召回的记忆，要么已经过时，要么触发线索和实际说法对不上：可以考虑改写线索或废弃它。',
   'panel.memory.deprecate': '废弃',
   'panel.memory.deprecateConfirm': '确认',
   'panel.memory.deprecateCancel': '取消',

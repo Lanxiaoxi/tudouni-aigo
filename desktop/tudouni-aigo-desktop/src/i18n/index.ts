@@ -2588,6 +2588,11 @@ export const en = {
   'panel.memory.hide': 'Hide',
   'panel.memory.updated': 'updated {when}',
   'panel.memory.chars': '{n} chars',
+  'panel.memory.recalled': 'recalled {n}× · last {when}',
+  'panel.memory.neverRecalled': 'never recalled',
+  'panel.memory.idle': 'not recalled for {days} days',
+  'panel.memory.idleHint':
+    'Counted since {since}. A memory that is never recalled is either obsolete or has triggers nobody’s words match: consider rewriting its triggers or deprecating it.',
   'panel.memory.deprecate': 'Deprecate',
   'panel.memory.deprecateConfirm': 'Confirm',
   'panel.memory.deprecateCancel': 'Cancel',

@@ -327,6 +327,11 @@ type EntryRow struct {
 	Tags       []string `json:"tags"`
 	ScopePaths []string `json:"scope_paths"`
 	Chars      int      `json:"chars"`
+	// RecallCount and LastRecalledAt come from usage.json, not from the entry: they
+	// let the panel point at memories that never help. Zero / "" means never
+	// recalled since the snapshot's `usage_since`.
+	RecallCount    int    `json:"recall_count"`
+	LastRecalledAt string `json:"last_recalled_at"`
 	// Body travels with the row so a person can read what they are about to
 	// deprecate. It is the same trade the candidate rows already make: the snapshot
 	// is one message, and a second round trip per row would reintroduce the window
@@ -362,6 +367,9 @@ type Snapshot struct {
 	Entries    []EntryRow     `json:"entries"`
 	Candidates []CandidateRow `json:"candidates"`
 	Index      IndexStatus    `json:"index"`
+	// UsageSince is when recall counting began, "" if nothing was ever recalled.
+	// A zero count on a memory older than this is not evidence of anything.
+	UsageSince string `json:"usage_since"`
 	// Problem is the runtime's own sentence about anything wrong, and it is
 	// deliberately part of the snapshot rather than only a notice: notices land in the
 	// transcript, and the panel is a modal layer covering it — the same trap the files
@@ -377,6 +385,7 @@ func (w *Workspace) Snapshot() Snapshot {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	_ = w.ensureIndexLocked(true)
+	usage := w.usageLocked()
 
 	entries := make([]EntryRow, 0, len(w.index.Entries))
 	for _, row := range w.index.Entries {
@@ -387,16 +396,18 @@ func (w *Workspace) Snapshot() Snapshot {
 			chars = len([]rune(body))
 		}
 		entries = append(entries, EntryRow{
-			ID:         row.ID,
-			Revision:   row.Revision,
-			Title:      row.Title,
-			UpdatedAt:  row.UpdatedAt,
-			Confidence: row.Confidence,
-			Triggers:   nonNil(row.Triggers),
-			Tags:       nonNil(row.Tags),
-			ScopePaths: nonNil(row.ScopePaths),
-			Chars:      chars,
-			Body:       body,
+			ID:             row.ID,
+			Revision:       row.Revision,
+			Title:          row.Title,
+			UpdatedAt:      row.UpdatedAt,
+			Confidence:     row.Confidence,
+			Triggers:       nonNil(row.Triggers),
+			Tags:           nonNil(row.Tags),
+			ScopePaths:     nonNil(row.ScopePaths),
+			Chars:          chars,
+			RecallCount:    usage.Entries[row.ID].Count,
+			LastRecalledAt: usage.Entries[row.ID].LastRecalledAt,
+			Body:           body,
 		})
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
@@ -439,6 +450,7 @@ func (w *Workspace) Snapshot() Snapshot {
 		Entries:    entries,
 		Candidates: candidates,
 		Index:      w.status,
+		UsageSince: usage.Since,
 		Problem:    strings.Join(w.problems, "; "),
 		Unreadable: unreadable,
 	}

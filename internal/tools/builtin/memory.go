@@ -120,6 +120,10 @@ func newMemorySearch(store *memory.Workspace) tools.Tool {
 					builder.WriteString("（以上是摘录。需要完整内容用 memory_get，参数 id 用上面的标识。）\n")
 				}
 			}
+			// A search hit is a recall too: the panel's "never recalled" flag would be
+			// wrong for memories the model only ever finds on purpose. Statistics must
+			// not fail the search, so the error is dropped.
+			_ = store.RecordRecall(ids)
 			return tools.Result{
 				Text:  builder.String(),
 				Audit: map[string]any{"action": "search", "results": len(results), "ids": ids},
