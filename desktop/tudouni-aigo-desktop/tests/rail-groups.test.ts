@@ -461,6 +461,47 @@ test('the idle session a launch opened is closed when the person moves on', () =
   assert.equal(selectLiveOnlyKey(s, 'C:/work'), '');
 });
 
+/** The same bucket, moved into remote workspace `rw`. */
+function remote(bucket: SessionRuntime, rw: string): SessionRuntime {
+  bucket.remoteWorkspaceId = rw;
+  return bucket;
+}
+
+test('an idle remote session is kept when the screen moves off it, so coming back is not a dial', () => {
+  // Closing a remote child tears down its SSH session, and the next visit is a
+  // full dial. One idle child per remote workspace is kept for that return.
+  const idle = remote(handshaken('k1', '/srv/app', '20261002-183456'), 'rw-1');
+  const past = remote(resumed('k2', '/srv/app', '20261002-183131'), 'rw-1');
+  install({ k1: idle, k2: past }, ['k1', 'k2'], 'k1');
+
+  useApp.getState().focusSession('k2');
+
+  const s = useApp.getState();
+  assert.ok(s.sessions.k1, 'the idle remote child is still open');
+  // Reachable, not a hidden process: the rail's "open now" group draws it.
+  assert.ok(selectLiveOnlyKey(s, '/srv/app', 'rw-1').includes('k1'));
+});
+
+test('only the most recently left idle remote session is kept, per remote workspace', () => {
+  // The bound that keeps the rule above from being a leak: an older idle
+  // leftover in the same remote workspace is closed when a newer one is left.
+  // An idle child in **another** remote workspace is that workspace's own
+  // keeper, and is not touched.
+  const older = remote(handshaken('k0', '/srv/app', '20261002-180000'), 'rw-1');
+  const elsewhere = remote(handshaken('k9', '/srv/other', '20261002-170000'), 'rw-2');
+  const idle = remote(handshaken('k1', '/srv/app', '20261002-183456'), 'rw-1');
+  const past = remote(resumed('k2', '/srv/app', '20261002-183131'), 'rw-1');
+  install({ k0: older, k9: elsewhere, k1: idle, k2: past }, ['k0', 'k9', 'k1', 'k2'], 'k1');
+
+  useApp.getState().focusSession('k2');
+
+  const s = useApp.getState();
+  assert.ok(s.sessions.k1, 'the one just left is kept');
+  assert.equal(s.sessions.k0, undefined, 'the older leftover in the same workspace is closed');
+  assert.ok(s.sessions.k9, 'another remote workspace keeps its own');
+  assert.ok(s.sessions.k2);
+});
+
 test('a session with something in it is left exactly where it is', () => {
   // The other half, and the half that would make this rule dangerous: the check
   // must be about a session that never became a conversation, not about one that

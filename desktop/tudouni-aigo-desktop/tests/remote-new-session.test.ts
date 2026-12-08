@@ -32,6 +32,9 @@ import { createSessionBucket, useApp, type SessionRuntime } from '@/state/store'
 
 let localCalls: Record<string, unknown>[] = [];
 let remoteCalls: Record<string, unknown>[] = [];
+/** `openingRemote` as it stood at the moment each remote dial was asked for —
+ *  what the connecting toast reads while the dial has no bucket yet. */
+let openingAtDial: (string | null)[] = [];
 let nextKey = 10;
 
 (globalThis as { window?: unknown }).window = {
@@ -42,6 +45,7 @@ let nextKey = 10;
         return Promise.resolve(nextKey++);
       }
       if (cmd === 'runtime_attach_remote') {
+        openingAtDial.push(useApp.getState().openingRemote);
         remoteCalls.push((args.options ?? {}) as Record<string, unknown>);
         return Promise.resolve(nextKey++);
       }
@@ -99,6 +103,7 @@ function remoteScreen(): void {
   }));
   localCalls = [];
   remoteCalls = [];
+  openingAtDial = [];
 }
 
 /* ============================================================
@@ -236,6 +241,19 @@ test('opening a saved session over a remote screen dials remote with the session
   const s = useApp.getState();
   assert.ok(s.sessions[s.activeKey ?? ''], 'a session landed on screen');
   assert.equal(s.sessions[s.activeKey ?? '']?.remoteWorkspaceId, ENTRY.id, 'it is a remote session, like the one it came from');
+});
+
+test('a forceNew open announces itself for the whole dial, and the mark goes once the bucket lands', async () => {
+  remoteScreen();
+
+  // The rail's saved-session click is the commonest remote switch, and it
+  // reaches `connectRemoteWorkspace` without passing `enterRemoteWorkspace` —
+  // which used to be the only thing that set the mark. The dial then ran with
+  // nothing on screen.
+  await useApp.getState().openSession('20261015-082946');
+
+  assert.deepEqual(openingAtDial, [ENTRY.id], 'the toast had a row to name while the SSH dial ran');
+  assert.equal(useApp.getState().openingRemote, null, 'and the bucket took over from it');
 });
 
 test('a saved session with an explicit local workspace still goes local over a remote screen', async () => {

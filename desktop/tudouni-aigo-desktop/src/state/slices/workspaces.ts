@@ -318,6 +318,16 @@ export function workspacesSlice(ctx: StoreContext): Pick<AppStore, 'pickWorkspac
         return;
       }
 
+      // **From here an open is in flight, whoever called.** `enterRemoteWorkspace`
+      // sets this mark itself, but the `forceNew` callers (a saved session
+      // clicked in the rail, "New session" on a remote screen, a retry) come
+      // straight here, and for them the dial used to run with nothing on screen
+      // at all — a slow start that read as a frozen window. Every path below
+      // ends in one of the terminal writes that clear it (bucket installed,
+      // `openFailedRow`, or the no-bridge return), so setting it cannot strand
+      // the toast.
+      if (s.openingRemote !== remoteWorkspaceId) set({ openingRemote: remoteWorkspaceId });
+
       const ericai = s.ericaiDefault;
       const maxSteps = s.maxStepsDefault;
       const launch: LaunchArgs = { ericai, maxSteps };

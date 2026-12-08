@@ -147,9 +147,28 @@ export function createStoreContext(
    */
   function abandonIfUntouched(key: string | null): void {
     if (key === null) return;
-    if (key === get().activeKey) return;
-    if (!isUntouchedSession(get(), key)) return;
-    void get().detachSession(key);
+    const s = get();
+    if (key === s.activeKey) return;
+    if (!isUntouchedSession(s, key)) return;
+    const remoteId = s.sessions[key]?.remoteWorkspaceId ?? null;
+    if (remoteId === null) {
+      void get().detachSession(key);
+      return;
+    }
+    // **A remote one is kept, one per remote workspace.** Closing a local child
+    // only gives back a process; closing a remote one tears down its SSH session,
+    // and coming back to that workspace is then a full dial — TCP, handshake,
+    // authentication, a cold remote start. Keeping the one just left makes the
+    // return a `focusSession`, which sends nothing. It stays reachable: the
+    // rail's "open now" group draws it. The bound is what keeps this from being
+    // a leak — any *other* idle, off-screen child in the same remote workspace
+    // is the older leftover, and that one is closed instead.
+    for (const other of s.order) {
+      if (other === key || other === s.activeKey) continue;
+      if (s.sessions[other]?.remoteWorkspaceId !== remoteId) continue;
+      if (!isUntouchedSession(s, other)) continue;
+      void get().detachSession(other);
+    }
   }
 
   return {
