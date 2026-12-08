@@ -1890,6 +1890,9 @@ export const en = {
   'panel.settings.suggestions': 'Suggest replies',
   'panel.settings.suggestionsDesc':
     'After an answer that offers a next step, show up to three one-click replies. Uses one small extra model request per turn, kept out of the conversation.',
+  'panel.settings.promptCompletion': 'Prompt completion',
+  'panel.settings.promptCompletionDesc':
+    'Suggest completions from this workspace\u2019s prompt history as you type. Tab accepts one clause at a time; the grey text after the caret is a preview only.',
   'panel.settings.pacing': 'Reply pacing',
   'panel.settings.smoothing': 'Reveal replies as they are written',
   'panel.settings.smoothingDesc':

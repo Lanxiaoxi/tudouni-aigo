@@ -100,6 +100,13 @@ export interface DesktopData {
    */
   suggestionsEnabled: boolean;
   /**
+   * Whether the composer offers Tab completions from this workspace's prompt
+   * history. On by default — the same reasoning as `streamSmoothing`: a switch
+   * nobody finds is not a default. Off is a plain revert: no ghost text, no
+   * toolbar suggestion row. Persisted because it is a taste, not a window fact.
+   */
+  promptCompletionEnabled: boolean;
+  /**
    * The two ends of the pacing curve (`streamReveal.ts`), in characters/second:
    * the steady reading pace and the catch-up cap. A person's taste in how a
    * reply should *look*, stored with the switch it tunes.
@@ -180,6 +187,7 @@ export function emptyDesktopData(): DesktopData {
     // indistinguishable from the build before it.
     streamSmoothing: true,
     suggestionsEnabled: true,
+    promptCompletionEnabled: true,
     // The curve's own defaults: "nothing chosen" is the values the pacing was
     // tuned around, so a record that predates these fields runs exactly as it
     // always has.
@@ -311,6 +319,7 @@ function extract(s: AppStore): DesktopData {
     notifyEnabled: s.notifyEnabled,
     streamSmoothing: s.streamSmoothing,
     suggestionsEnabled: s.suggestionsEnabled,
+    promptCompletionEnabled: s.promptCompletionEnabled,
     streamBaseCps: s.streamBaseCps,
     streamMaxCps: s.streamMaxCps,
     closePolicy: s.closePolicy,
@@ -454,6 +463,8 @@ function validate(raw: Record<string, unknown> | null | undefined): DesktopData 
     streamSmoothing: raw.streamSmoothing !== false,
     // Same rule as the line above: only an explicit `false` turns it off.
     suggestionsEnabled: raw.suggestionsEnabled !== false,
+    // Same rule again: only an explicit `false` turns it off.
+    promptCompletionEnabled: raw.promptCompletionEnabled !== false,
     // Clamped, not dropped: a record a person edited by hand may hold a pace
     // outside the range, and the honest answer is the nearest value the curve
     // will actually run, not the default. The base is clamped first because

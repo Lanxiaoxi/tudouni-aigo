@@ -623,6 +623,11 @@ export interface AppStore {
   /** Whether quick replies are asked for after a turn. See `DesktopData`. */
   suggestionsEnabled: boolean;
   /**
+   * Whether the composer offers Tab completions from this workspace's prompt
+   * history. See `DesktopData`.
+   */
+  promptCompletionEnabled: boolean;
+  /**
    * The two ends of the pacing curve in characters/second: the steady reading
    * pace (`streamBaseCps`) and the catch-up cap (`streamMaxCps`).
    *
@@ -1067,6 +1072,15 @@ export interface AppStore {
   setStreamSmoothing(on: boolean): void;
   /** Turn quick replies on or off, remember it, and tell every running child. */
   setSuggestionsEnabled(on: boolean): void;
+  /**
+   * Turn prompt-history Tab completion on or off, and remember it.
+   *
+   * A reading preference like `setStreamSmoothing`: nothing is sent to the
+   * runtime and no session is touched. The composer reads this field when
+   * deciding whether to offer a suggestion, so turning it off takes effect
+   * on the next keystroke.
+   */
+  setPromptCompletionEnabled(on: boolean): void;
   /**
    * Set the pacing curve's two ends (steady pace and catch-up cap), clamped to
    * the curve's own ranges, and remember it.

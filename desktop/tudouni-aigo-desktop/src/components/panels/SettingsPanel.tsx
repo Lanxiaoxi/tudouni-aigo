@@ -85,6 +85,8 @@ export function SettingsPanel() {
   const setNotifyEnabled = useApp((s) => s.setNotifyEnabled);
   const suggestionsEnabled = useApp((s) => s.suggestionsEnabled);
   const setSuggestionsEnabled = useApp((s) => s.setSuggestionsEnabled);
+  const promptCompletionEnabled = useApp((s) => s.promptCompletionEnabled);
+  const setPromptCompletionEnabled = useApp((s) => s.setPromptCompletionEnabled);
   const streamSmoothing = useApp((s) => s.streamSmoothing);
   const setStreamSmoothing = useApp((s) => s.setStreamSmoothing);
   const streamBaseCps = useApp((s) => s.streamBaseCps);
@@ -518,6 +520,20 @@ export function SettingsPanel() {
               aria-label={t('panel.settings.suggestions')}
               className={`tk-switch${suggestionsEnabled ? ' is-on' : ''}`}
               onClick={() => setSuggestionsEnabled(!suggestionsEnabled)}
+            >
+              <span className="tk-switch-knob" />
+            </button>,
+          )}
+          {row(
+            t('panel.settings.promptCompletion'),
+            t('panel.settings.promptCompletionDesc'),
+            <button
+              type="button"
+              role="switch"
+              aria-checked={promptCompletionEnabled}
+              aria-label={t('panel.settings.promptCompletion')}
+              className={`tk-switch${promptCompletionEnabled ? ' is-on' : ''}`}
+              onClick={() => setPromptCompletionEnabled(!promptCompletionEnabled)}
             >
               <span className="tk-switch-knob" />
             </button>,

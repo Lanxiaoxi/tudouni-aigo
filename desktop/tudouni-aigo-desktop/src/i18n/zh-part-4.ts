@@ -61,6 +61,9 @@ export const zhPart4: Record<string, string> = {
   'panel.settings.suggestions': '建议回复',
   'panel.settings.suggestionsDesc':
     '在给出后续步骤建议的回答之后，最多显示三条一键回复。每个回合多一次小型模型请求，且不进入对话内容。',
+  'panel.settings.promptCompletion': '输入补全',
+  'panel.settings.promptCompletionDesc':
+    '根据本工作区的提问历史，在你输入时建议补全。按 Tab 逐句接受；光标后的灰字仅为预览。',
   'panel.settings.pacing': '回复节奏',
   'panel.settings.smoothing': '边写边显示回复',
   'panel.settings.smoothingDesc': '文本以稳定的阅读速度逐字出现，而不是每个数据包到达时突发式涌出。关闭则在每段到达时立即显示。',

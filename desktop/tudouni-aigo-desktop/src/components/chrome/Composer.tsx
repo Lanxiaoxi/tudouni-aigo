@@ -82,15 +82,18 @@ export function Composer() {
   const remoteWorkspaceId = useSessionField((rt) => rt.remoteWorkspaceId, null);
   const promptKey = workspace === '' ? null : promptHistoryKey(workspace, remoteWorkspaceId);
   const prompts = usePromptHistory(promptKey, workspace, remoteWorkspaceId);
+  // The switch is a taste, not a window fact: it follows the person like the
+  // other preferences in the settings panel.
+  const promptCompletionEnabled = useApp((s) => s.promptCompletionEnabled);
   // The completion replaces the whole draft, so it is only offered while the
   // caret is at the end of it. An IME composition is in flight: the intermediate
   // text is not the person's intent, so no ghost until it commits.
   const [caretAtEnd, setCaretAtEnd] = useState(true);
   const [composing, setComposing] = useState(false);
   const suggestion = useMemo(() => {
-    if (blocked || running || composing || composerNotice !== null || dragging || !caretAtEnd) return null;
+    if (!promptCompletionEnabled || blocked || running || composing || composerNotice !== null || dragging || !caretAtEnd) return null;
     return suggestPrompt(draft, prompts);
-  }, [blocked, running, composing, composerNotice, dragging, caretAtEnd, draft, prompts]);
+  }, [promptCompletionEnabled, blocked, running, composing, composerNotice, dragging, caretAtEnd, draft, prompts]);
 
   /** The last string the editor itself produced — see the header. */
   const emitted = useRef<string>(draft);
