@@ -22,7 +22,13 @@ import (
 const (
 	TIMEOUT_SECONDS     = 30
 	MIN_TIMEOUT_SECONDS = 1
-	MAX_TIMEOUT_SECONDS = 300
+	// 900 rather than 300: the old ceiling sat below real workloads (`go test ./...`
+	// here takes ~6.5 minutes), so the model could not express "this is slow" and
+	// paid a kill plus a full re-run. Converting a timeout into a background job was
+	// rejected because timeout_seconds is the model's own judgement of "past this it
+	// is broken"; keeping a hung command alive would override it. A long ceiling is
+	// affordable now that a stop reaches the running command.
+	MAX_TIMEOUT_SECONDS = 900
 	MAX_OUTPUT_CHARS    = 8000
 	// reapAfterKillSeconds bounds the wait **after** the kill, not the command. A
 	// command that will not die must not take the turn with it: the alternative is an
@@ -57,10 +63,9 @@ func NewShell(workspace *tools.Workspace, hasJobs, hasFetch, hasSearch bool) too
 		}
 	}
 
-	// A timeout above the cap is refused, not clamped: in the logged sessions a
-	// model asking for 600-900 s was usually right that the command is slow
-	// (`go test ./...` takes ~6.5 minutes here), and clamping would make it wait
-	// out 300 s and fail. The hint points at the way out instead of only at a
+	// A timeout above the cap is refused, not clamped: a model asking for more than
+	// the cap is usually right that the command is slow, and clamping would make it
+	// wait out the full cap and fail anyway. The hint points at the way out instead of only at a
 	// smaller number. shell_background is named only when it is registered.
 	overMax := fmt.Sprintf("timeout_seconds 最多 %d 秒。能在 %d 秒内跑完的命令，把 timeout_seconds 改到 %d 以内重试即可",
 		MAX_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS)
