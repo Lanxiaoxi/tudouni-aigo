@@ -633,6 +633,52 @@
   font: inherit;
 }
 
+/* ---------------- editor ---------------- */
+/* CodeMirror scrolls itself, so the body only gives it a box to fill. */
+.dock-editor-wrap {
+  display: flex;
+  overflow: hidden;
+  background: var(--terminal-bg);
+}
+
+.dock-editor {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dock-dirty {
+  margin-right: var(--space-1);
+  color: var(--warning-text);
+}
+
+/* The new / rename dialog's field. */
+.dock-entry-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+
+.dock-entry-label {
+  font-size: var(--text-compact);
+  color: var(--fg-muted);
+}
+
+.dock-entry-hint {
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
+.dock-entry-error {
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--destructive-subtle);
+  color: var(--destructive-text);
+  font-size: var(--text-compact);
+}
+
 /* ---------------- diff ---------------- */
 .dock-diff {
   min-width: min-content;

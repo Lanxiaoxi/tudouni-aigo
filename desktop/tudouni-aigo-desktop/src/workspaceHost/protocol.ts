@@ -31,6 +31,10 @@ export const HOST_REQUEST_NAMES = [
   'fs_read',
   'fs_read_bytes',
   'fs_search',
+  'fs_write',
+  'fs_create',
+  'fs_rename',
+  'fs_delete',
   'git_status',
   'git_diff',
   'term_list',
@@ -82,6 +86,10 @@ export const HOST_REQUEST_FIELDS = {
   fs_read: ['path', 'offset', 'limit'],
   fs_read_bytes: ['path', 'max'],
   fs_search: ['query', 'limit'],
+  fs_write: ['path', 'content', 'base_mtime_ms', 'base_size'],
+  fs_create: ['path', 'kind'],
+  fs_rename: ['from', 'to'],
+  fs_delete: ['path'],
   git_status: [],
   git_diff: ['path', 'source'],
   term_list: [],
@@ -104,6 +112,8 @@ export const HOST_ERROR_CODES = [
   'unsupported',
   'internal',
   'bad_version',
+  'conflict',
+  'exists',
 ] as const;
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
 
@@ -118,6 +128,9 @@ export interface WorkspaceCapabilities {
   files: boolean;
   file_watch: boolean;
   file_range_read: boolean;
+  /** `fs_write` / `fs_create` / `fs_rename` / `fs_delete`. An older host does
+   *  not send it, and the Explorer stays read-only. */
+  file_write: boolean;
   git: boolean;
   terminal: boolean;
   terminal_output_replay: boolean;
@@ -130,6 +143,7 @@ export const CAPABILITY_NAMES = [
   'files',
   'file_watch',
   'file_range_read',
+  'file_write',
   'git',
   'terminal',
   'terminal_output_replay',
@@ -200,6 +214,35 @@ export interface FsReadData {
   encoding: string;
   status: FsReadStatus;
   mime: string;
+  /** The file's mtime when read: what `fs_write` sends back as its base.
+   *  Absent from an older host. */
+  mtime_ms?: number;
+}
+
+export interface FsWriteParams {
+  path: string;
+  content: string;
+  /** What the caller last saw. Both omitted means "overwrite anyway". */
+  base_mtime_ms?: number;
+  base_size?: number;
+}
+export type FsWriteData = HostEntry;
+
+export interface FsCreateParams {
+  path: string;
+  /** Default `file` (empty). */
+  kind?: 'file' | 'dir';
+}
+export type FsCreateData = HostEntry;
+
+export interface FsRenameParams {
+  from: string;
+  to: string;
+}
+export type FsRenameData = HostEntry;
+
+export interface FsDeleteParams {
+  path: string;
 }
 
 export interface FsReadBytesParams {
@@ -407,6 +450,10 @@ export interface HostRequestMap {
   fs_read: { params: FsReadParams; data: FsReadData };
   fs_read_bytes: { params: FsReadBytesParams; data: FsReadBytesWire };
   fs_search: { params: FsSearchParams; data: FsSearchData };
+  fs_write: { params: FsWriteParams; data: FsWriteData };
+  fs_create: { params: FsCreateParams; data: FsCreateData };
+  fs_rename: { params: FsRenameParams; data: FsRenameData };
+  fs_delete: { params: FsDeleteParams; data: Record<string, never> };
   git_status: { params: Record<string, never>; data: GitStatus };
   git_diff: { params: GitDiffParams; data: GitDiffData };
   term_list: { params: Record<string, never>; data: TermListData };

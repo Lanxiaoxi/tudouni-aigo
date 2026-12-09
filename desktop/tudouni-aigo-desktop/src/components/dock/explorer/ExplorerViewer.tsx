@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { FileQuestion, FileText, RefreshCw, X } from 'lucide-react';
+import { FileQuestion, FileText, Pencil, RefreshCw, Save, X } from 'lucide-react';
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import { EmptyState, Tip } from '@/components/ui/kit';
@@ -21,10 +21,19 @@ import {
   type PreviewState,
 } from '@/state/workspaceDock/previewModel';
 import type { HostEntry } from '@/workspaceHost';
+import { EDIT_MAX_BYTES, detectEol, editability, isSameOrUnder, remapPath, type Eol } from '@/state/workspaceDock/editModel';
+import {
+  dropDraft,
+  getDraft,
+  onDraftPathsChanged,
+  setDraft,
+  takeEditRequest,
+} from '@/state/workspaceDock/editDrafts';
 import type { DockModuleProps } from '../modules';
 import { useHostClient, useWorkspaceCache } from '../data';
 import { isBool, usePersistedPref } from '../dockPrefs';
 import { HIGHLIGHT_MAX_CHARS, highlightToReact } from './highlight';
+import { ExplorerEditor, type EditorHandle } from './ExplorerEditor';
 
 /** The most a reload re-reads: the spec's per-call ceiling. */
 const RELOAD_MAX = 1_048_576;
@@ -32,6 +41,33 @@ const RELOAD_MAX = 1_048_576;
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+function codeOf(err: unknown): string | null {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : null;
+}
+
+const EOL_LABEL: Record<Eol, string> = { '\n': 'LF', '\r\n': 'CRLF', '\r': 'CR' };
+
+/** One trip into the editor. `nonce` remounts the editor for a new trip. */
+interface EditSession {
+  path: string;
+  initial: string;
+  baseline: string;
+  nonce: number;
+  /** The version on disk the next save is based on. Mutable and shared by
+   *  every copy of the session (a rename copies it with a new path). */
+  base: {
+    mtimeMs: number | undefined;
+    size: number;
+    eol: Eol;
+    /** The file was deleted from the tree: drop the text, keep no draft. */
+    discard: boolean;
+  };
+}
+
+/** Why the editor shows a banner about the file on disk. */
+type DiskNotice = null | 'changed' | 'conflict' | 'deleted';
 
 interface ImageView {
   url: string;
@@ -50,7 +86,7 @@ interface ImageView {
  * (the old text stays up until the new arrives), which is what keeps the scroll
  * position.
  */
-export function ExplorerViewer({ workspace, columns }: DockModuleProps) {
+export function ExplorerViewer({ workspace, capabilities, columns }: DockModuleProps) {
   const t = useT();
   const id = workspace.workspaceId;
   const path = useWorkspaceUi(id).selectedFile;
@@ -74,6 +110,21 @@ export function ExplorerViewer({ workspace, columns }: DockModuleProps) {
   const readRef = useRef(0);
   pathRef.current = path;
   readRef.current = preview?.bytesRead ?? 0;
+
+  /* ---------------- editing state ---------------- */
+  const canWrite = capabilities.fileWrite === true;
+  const [session, setSession] = useState<EditSession | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [diskNotice, setDiskNotice] = useState<DiskNotice>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [, setDraftTick] = useState(0);
+  const editor = useRef<EditorHandle>(null);
+  const sessionRef = useRef<EditSession | null>(session);
+  const savingRef = useRef(false);
+  const nonce = useRef(0);
+  sessionRef.current = session;
 
   const swapImage = useCallback((next: ImageView | null) => {
     if (imageUrl.current !== null) URL.revokeObjectURL(imageUrl.current);
@@ -161,6 +212,17 @@ export function ExplorerViewer({ workspace, columns }: DockModuleProps) {
     setError(null);
     setHighlighted(null);
     setMore(false);
+    // Another file: the editor goes (its unmount files any unsaved text as a
+    // draft). The same file under a new name (a rename) keeps it.
+    if (sessionRef.current !== null && sessionRef.current.path !== path) {
+      sessionRef.current = null;
+      setSession(null);
+      setDirty(false);
+      setDiskNotice(null);
+      setArmDiscard(false);
+    }
+    setEditError(null);
+    autoFor.current = null;
     if (path === null) {
       setLoading(false);
       return;
@@ -199,6 +261,223 @@ export function ExplorerViewer({ workspace, columns }: DockModuleProps) {
       if (my === token.current) setMore(false);
     }
   }, [client, path, preview, load]);
+
+  /* ---------------- editing ---------------- */
+  const [armDiscard, setArmDiscard] = useState(false);
+  const autoFor = useRef<string | null>(null);
+
+  /** Read the whole file and open it in the editor (with a kept draft, if
+   *  there is one). The whole file, not the preview's first range: a save
+   *  writes the entire file, so editing a part of it would truncate it. */
+  const startEdit = useCallback(
+    async (file: string) => {
+      if (!client || sessionRef.current !== null) return;
+      setOpening(true);
+      setEditError(null);
+      try {
+        const data = await client.fsRead(file, { offset: 0, limit: EDIT_MAX_BYTES });
+        if (pathRef.current !== file || sessionRef.current !== null) return;
+        if (data.status !== 'ok') {
+          setEditError(t('dock.explorer.edit.notText'));
+          return;
+        }
+        if (data.next_offset !== null || data.size > EDIT_MAX_BYTES) {
+          setEditError(t('dock.explorer.edit.tooLarge', { max: formatBytes(EDIT_MAX_BYTES) }));
+          return;
+        }
+        const draft = getDraft(id, file);
+        nonce.current += 1;
+        const next: EditSession = {
+          path: file,
+          initial: draft?.text ?? data.content,
+          baseline: data.content,
+          nonce: nonce.current,
+          base:
+            draft !== null
+              ? { mtimeMs: draft.baseMtimeMs, size: draft.baseSize, eol: draft.eol, discard: false }
+              : { mtimeMs: data.mtime_ms, size: data.size, eol: detectEol(data.content), discard: false },
+        };
+        sessionRef.current = next;
+        setSession(next);
+        setArmDiscard(false);
+        // A kept draft that was based on an older version of the file: the
+        // save will be refused as a conflict, so say it now.
+        setDiskNotice(
+          draft !== null && (draft.baseMtimeMs !== data.mtime_ms || draft.baseSize !== data.size) ? 'changed' : null,
+        );
+      } catch (err) {
+        setEditError(t('dock.explorer.edit.openFailed', { reason: messageOf(err) }));
+      } finally {
+        setOpening(false);
+      }
+    },
+    [client, id, t],
+  );
+
+  /** What the editor leaves behind as it unmounts: a draft when it was dirty. */
+  const keepDraft = useCallback(
+    (s: EditSession, text: string, wasDirty: boolean) => {
+      if (s.base.discard || !wasDirty) {
+        dropDraft(id, s.path);
+        return;
+      }
+      setDraft(id, s.path, { text, baseMtimeMs: s.base.mtimeMs, baseSize: s.base.size, eol: s.base.eol });
+    },
+    [id],
+  );
+
+  const save = useCallback(
+    async (force = false) => {
+      const s = sessionRef.current;
+      const ed = editor.current;
+      if (!client || s === null || ed === null || savingRef.current) return;
+      if (!force && !ed.isDirty()) return;
+      savingRef.current = true;
+      setSaving(true);
+      setEditError(null);
+      const snap = ed.snapshot();
+      const text = snap.sliceString(0, snap.length, s.base.eol);
+      try {
+        const entry = await client.fsWrite(
+          s.path,
+          text,
+          force ? {} : { mtimeMs: s.base.mtimeMs, size: s.base.size },
+        );
+        s.base.mtimeMs = entry.mtime_ms;
+        s.base.size = entry.size;
+        dropDraft(id, s.path);
+        if (sessionRef.current?.base === s.base) {
+          editor.current?.markSaved(snap);
+          setDiskNotice(null);
+        }
+      } catch (err) {
+        const code = codeOf(err);
+        if (code === 'conflict') setDiskNotice('conflict');
+        else if (code === 'not_found') setDiskNotice('deleted');
+        else setEditError(t('dock.explorer.edit.saveFailed', { reason: messageOf(err) }));
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    },
+    [client, id, t],
+  );
+
+  /** Replace the editor's text with what is on disk now. */
+  const reloadFromDisk = useCallback(
+    async (s: EditSession) => {
+      if (!client) return;
+      try {
+        const data = await client.fsRead(s.path, { offset: 0, limit: EDIT_MAX_BYTES });
+        if (sessionRef.current?.base !== s.base) return;
+        if (data.status !== 'ok' || data.next_offset !== null) {
+          setEditError(t('dock.explorer.edit.notText'));
+          return;
+        }
+        s.base.mtimeMs = data.mtime_ms;
+        s.base.size = data.size;
+        s.base.eol = detectEol(data.content);
+        editor.current?.replace(data.content);
+        dropDraft(id, s.path);
+        setDiskNotice(null);
+      } catch (err) {
+        if (codeOf(err) === 'not_found') setDiskNotice('deleted');
+        else setEditError(t('dock.explorer.edit.openFailed', { reason: messageOf(err) }));
+      }
+    },
+    [client, id, t],
+  );
+
+  /** Somebody else may have changed the file: an unedited buffer follows the
+   *  disk quietly, an edited one is never touched — the person decides. */
+  const checkDisk = useCallback(
+    async (s: EditSession) => {
+      if (!client) return;
+      try {
+        const now = await client.fsStat(s.path);
+        if (sessionRef.current?.base !== s.base || savingRef.current) return;
+        // Our own save, echoed back by the watcher.
+        if (now.mtime_ms === s.base.mtimeMs && now.size === s.base.size) return;
+        if (editor.current?.isDirty() === true) setDiskNotice('changed');
+        else void reloadFromDisk(s);
+      } catch (err) {
+        if (sessionRef.current?.base === s.base && codeOf(err) === 'not_found') setDiskNotice('deleted');
+      }
+    },
+    [client, reloadFromDisk],
+  );
+
+  useEffect(() => {
+    if (cache === null) return;
+    return cache.onInvalidate((notice) => {
+      const s = sessionRef.current;
+      if (s === null || savingRef.current || !shouldReloadPreview(notice, s.path)) return;
+      void checkDisk(s);
+    });
+  }, [cache, checkDisk]);
+
+  // A rename in the tree carries the open editor along; a delete means its
+  // text has nowhere to go.
+  useEffect(
+    () =>
+      onDraftPathsChanged((change) => {
+        if (change.workspaceId !== id) return;
+        const s = sessionRef.current;
+        if (s === null) return;
+        if (change.type === 'moved') {
+          const next = remapPath(s.path, change.from, change.to);
+          if (next === null) return;
+          const moved = { ...s, path: next };
+          sessionRef.current = moved;
+          setSession(moved);
+        } else if (isSameOrUnder(s.path, change.path)) {
+          s.base.discard = true;
+        }
+      }),
+    [id],
+  );
+
+  // Reopening a file with a kept draft, or one just created from the tree,
+  // goes straight into the editor.
+  useEffect(() => {
+    if (path === null || preview === null || preview.path !== path || session !== null || !canWrite) return;
+    if (autoFor.current === path) return;
+    autoFor.current = path;
+    if (getDraft(id, path) !== null || takeEditRequest(id, path)) void startEdit(path);
+  }, [path, preview, session, canWrite, id, startEdit]);
+
+  const exitEdit = useCallback(() => {
+    const s = sessionRef.current;
+    if (s === null) return;
+    if (editor.current?.isDirty() === true && !armDiscard) {
+      setArmDiscard(true);
+      return;
+    }
+    s.base.discard = true;
+    sessionRef.current = null;
+    setSession(null);
+    setDirty(false);
+    setDiskNotice(null);
+    setEditError(null);
+    setArmDiscard(false);
+    void load(s.path, RELOAD_MAX);
+  }, [armDiscard, load]);
+
+  const overwrite = useCallback(async () => {
+    const s = sessionRef.current;
+    if (!client || s === null) return;
+    if (diskNotice === 'deleted') {
+      try {
+        await client.fsCreate(s.path, 'file');
+      } catch (err) {
+        if (codeOf(err) !== 'exists') {
+          setEditError(t('dock.explorer.edit.saveFailed', { reason: messageOf(err) }));
+          return;
+        }
+      }
+    }
+    await save(true);
+  }, [client, diskNotice, save, t]);
 
   /* ---------------- highlighting ---------------- */
   const kind = path === null ? 'text' : previewKindOf(path, preview?.mime ?? '');
@@ -276,6 +555,97 @@ export function ExplorerViewer({ workspace, columns }: DockModuleProps) {
       </span>
     </div>
   );
+
+  /* ---------------- the editor ---------------- */
+  if (session !== null && session.path === path) {
+    const s = session;
+    const editHead = (
+      <div className="dock-view-head">
+        <span className="dock-view-title" title={path}>
+          {dirty ? (
+            <span className="dock-dirty" aria-label={t('dock.explorer.edit.unsaved')} title={t('dock.explorer.edit.unsaved')}>
+              ●
+            </span>
+          ) : null}
+          {name}
+          <span className="dock-view-path">{path}</span>
+        </span>
+        <span className="dock-view-actions">
+          <Tip label={t('dock.explorer.edit.saveHint')}>
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              disabled={!dirty || saving}
+              onClick={() => void save()}
+            >
+              <Save size={13} />
+              <span>{saving ? t('dock.explorer.edit.saving') : t('dock.explorer.edit.save')}</span>
+            </button>
+          </Tip>
+          <button
+            type="button"
+            className={armDiscard ? 'btn btn-destructive btn-compact' : 'btn btn-ghost btn-compact'}
+            disabled={saving}
+            onClick={exitEdit}
+            onBlur={() => setArmDiscard(false)}
+          >
+            {armDiscard ? t('dock.explorer.edit.discardConfirm') : t('dock.explorer.edit.done')}
+          </button>
+        </span>
+      </div>
+    );
+    return (
+      <div className="dock-view">
+        {editHead}
+        <div className="dock-view-meta">
+          {t('dock.explorer.edit.mode')} · {EOL_LABEL[s.base.eol]} · utf-8
+        </div>
+        {diskNotice !== null ? (
+          <div className="dock-view-banner" role="alert">
+            <span>
+              {diskNotice === 'deleted'
+                ? t('dock.explorer.edit.deleted')
+                : diskNotice === 'conflict'
+                  ? t('dock.explorer.edit.conflict')
+                  : t('dock.explorer.edit.changed')}
+            </span>
+            <span className="dock-view-actions">
+              {diskNotice !== 'deleted' ? (
+                <button type="button" className="btn btn-compact" onClick={() => void reloadFromDisk(s)}>
+                  {t('dock.explorer.edit.reloadDisk')}
+                </button>
+              ) : null}
+              <button type="button" className="btn btn-compact" disabled={saving} onClick={() => void overwrite()}>
+                {diskNotice === 'deleted' ? t('dock.explorer.edit.recreate') : t('dock.explorer.edit.overwrite')}
+              </button>
+            </span>
+          </div>
+        ) : null}
+        {editError !== null ? (
+          <div className="dock-view-banner is-error" role="alert">
+            {editError}
+          </div>
+        ) : null}
+        <div className="dock-view-body dock-editor-wrap">
+          <ExplorerEditor
+            key={s.nonce}
+            ref={editor}
+            path={s.path}
+            initial={s.initial}
+            baseline={s.baseline}
+            ariaLabel={t('dock.explorer.edit.label', { name })}
+            onDirtyChange={setDirty}
+            onSave={() => void save()}
+            onDispose={(text, wasDirty) => {
+              // The session as it is now (a rename may have moved it).
+              keepDraft(sessionRef.current?.base === s.base ? sessionRef.current : s, text, wasDirty);
+              setDraftTick((x) => x + 1);
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (error !== null && preview === null && image === null) {
     return (
@@ -373,9 +743,43 @@ export function ExplorerViewer({ workspace, columns }: DockModuleProps) {
       </span>
     ) : null;
 
+  const editable = editability(preview, canWrite);
+  const editButton =
+    editable === 'no-capability' ? null : (
+      <Tip
+        label={
+          editable === 'too-large'
+            ? t('dock.explorer.edit.tooLarge', { max: formatBytes(EDIT_MAX_BYTES) })
+            : getDraft(id, path) !== null
+              ? t('dock.explorer.edit.resume')
+              : t('dock.explorer.edit.start')
+        }
+      >
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon btn-compact"
+          aria-label={t('dock.explorer.edit.start')}
+          disabled={editable !== 'ok' || opening}
+          onClick={() => void startEdit(path)}
+        >
+          <Pencil size={13} />
+        </button>
+      </Tip>
+    );
+
   return (
     <div className="dock-view">
-      {header(toggle)}
+      {header(
+        <>
+          {toggle}
+          {editButton}
+        </>,
+      )}
+      {editError !== null ? (
+        <div className="dock-view-banner is-error" role="alert">
+          {editError}
+        </div>
+      ) : null}
       <div className="dock-view-meta">
         {formatBytes(preview.size)}
         {' · '}

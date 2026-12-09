@@ -28,7 +28,12 @@ export function useDockCapabilities(): DockCapabilities | null {
 
   if (connection.state !== 'ready' || connection.capabilities === null) return null;
   const caps = connection.capabilities;
-  return { files: caps.files === true, git: caps.git === true, terminal: caps.terminal === true };
+  return {
+    files: caps.files === true,
+    git: caps.git === true,
+    terminal: caps.terminal === true,
+    fileWrite: caps.file_write === true,
+  };
 }
 
 /** Retry the active workspace's host after it went away. */

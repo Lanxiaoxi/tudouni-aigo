@@ -499,6 +499,8 @@ Git 页面可见期间可以每 10 秒进行一次状态校准。窗口重新获
 
 第一版只提供只读预览，不实现代码编辑器，不把文件编辑与 Agent 的文件修改权限混在一起。
 
+后续阶段（已实现）：预览可切到编辑，文件树支持新建、重命名、删除，走 host 的 `fs_write`/`fs_create`/`fs_rename`/`fs_delete`（规格见 `docs/spec/workspace-host-protocol.md`）。这些是用户本人的操作，不经过 Agent 审批，也不记审计，更不通知 Agent。保存带 `base_mtime_ms`/`base_size` 做冲突检测，文件在外部被改过时由用户选择重新加载或覆盖。
+
 ### 5.2 文件树
 
 导航区采用懒加载：

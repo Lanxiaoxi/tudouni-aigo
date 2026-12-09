@@ -14,6 +14,9 @@ export interface DockCapabilities {
   files: boolean;
   git: boolean;
   terminal: boolean;
+  /** The host can write (`file_write`): the Explorer offers editing and
+   *  new/rename/delete. Optional because it gates no region. */
+  fileWrite?: boolean;
 }
 
 export type DockRegion = 'files' | 'git' | 'terminal';

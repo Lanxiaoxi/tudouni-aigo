@@ -26,6 +26,8 @@ export interface PreviewState {
    *  whole file); never derived from what has been read. */
   totalLines: number | null;
   encoding: string;
+  /** The file's mtime at the first read (`null` from an older host). */
+  mtimeMs: number | null;
 }
 
 /** A first range → state. */
@@ -41,6 +43,7 @@ export function previewFromRead(data: FsReadData): PreviewState {
     nextOffset: text ? (data.next_offset ?? null) : null,
     totalLines: text && data.total_lines !== undefined ? data.total_lines : null,
     encoding: data.encoding ?? '',
+    mtimeMs: typeof data.mtime_ms === 'number' ? data.mtime_ms : null,
   };
 }
 

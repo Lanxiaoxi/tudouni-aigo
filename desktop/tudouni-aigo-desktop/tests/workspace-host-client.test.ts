@@ -78,6 +78,7 @@ class FakeTransport implements HostTransport {
         files: true,
         file_watch: true,
         file_range_read: true,
+        file_write: true,
         git: false,
         terminal: true,
         terminal_output_replay: true,

@@ -33,10 +33,14 @@ import {
 import {
   HOST_ENVELOPE_VERSION,
   HOST_PROTOCOL,
+  type FsCreateData,
   type FsListData,
   type FsReadData,
+  type FsRenameData,
   type FsSearchData,
   type FsStatData,
+  type FsWriteData,
+  type FsWriteParams,
   type GitDiffData,
   type GitDiffSource,
   type GitStatus,
@@ -567,6 +571,7 @@ export class WorkspaceHostClient {
       files: caps.files === true,
       file_watch: caps.file_watch === true,
       file_range_read: caps.file_range_read === true,
+      file_write: caps.file_write === true,
       git: caps.git === true,
       terminal: caps.terminal === true,
       terminal_output_replay: caps.terminal_output_replay === true,
@@ -790,6 +795,35 @@ export class WorkspaceHostClient {
   /** `fs_search`: name substring search. */
   fsSearch(query: string, limits: { limit?: number } = {}, options?: RequestOptions): Promise<FsSearchData> {
     return this.request('fs_search', { query, ...limits }, options);
+  }
+
+  /** `fs_write`: replace an existing file's content. With a base, a file that
+   *  changed on disk since is a `conflict` rejection and nothing is written. */
+  fsWrite(
+    path: string,
+    content: string,
+    base: { mtimeMs?: number; size?: number } = {},
+    options?: RequestOptions,
+  ): Promise<FsWriteData> {
+    const params: FsWriteParams = { path, content };
+    if (base.mtimeMs !== undefined) params.base_mtime_ms = base.mtimeMs;
+    if (base.size !== undefined) params.base_size = base.size;
+    return this.request('fs_write', params, options);
+  }
+
+  /** `fs_create`: an empty file or a directory; an existing path is `exists`. */
+  fsCreate(path: string, kind: 'file' | 'dir' = 'file', options?: RequestOptions): Promise<FsCreateData> {
+    return this.request('fs_create', { path, kind }, options);
+  }
+
+  /** `fs_rename`: move within the workspace; never replaces anything. */
+  fsRename(from: string, to: string, options?: RequestOptions): Promise<FsRenameData> {
+    return this.request('fs_rename', { from, to }, options);
+  }
+
+  /** `fs_delete`: a file, or a directory with its content. */
+  async fsDelete(path: string, options?: RequestOptions): Promise<void> {
+    await this.request('fs_delete', { path }, options);
   }
 
   /** `git_status`. Outside a repository `repo` is false (not an error); no git

@@ -8,9 +8,13 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FilePlus,
+  FolderPlus,
   GitCompare,
   Paperclip,
+  Pencil,
   RefreshCw,
+  Trash2,
   Search,
   Terminal,
   X,
@@ -49,6 +53,9 @@ import { beginPathDrag, dragJustEnded } from './dragFile';
 import { registerExplorerDrop, type ExplorerDropTarget } from './explorerDrop';
 import { gitLetterLabel } from '../git/letters';
 import { TreeIcon } from './fileIcon';
+import { ExplorerEntryDialog, type EntryAction } from './ExplorerEntryDialog';
+import { childPath, createDirFor, isSameOrUnder, parentOf, remapPath } from '@/state/workspaceDock/editModel';
+import { dropDraftsUnder, moveDrafts, requestEdit } from '@/state/workspaceDock/editDrafts';
 
 const SEARCH_DEBOUNCE_MS = 200;
 const SEARCH_LIMIT = 200;
@@ -102,6 +109,65 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
   const [focused, setFocused] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  /* ---------------- new / rename / delete ---------------- */
+  const canWrite = capabilities.fileWrite === true;
+  const [entryAction, setEntryAction] = useState<EntryAction | null>(null);
+  const entryKey = useRef(0);
+
+  function openEntry(action: EntryAction) {
+    entryKey.current += 1;
+    setEntryAction(action);
+  }
+
+  /** Run the dialog's action against the host. Throws the host's error so the
+   *  dialog can show it; the tree itself follows through the cache. */
+  async function submitEntry(action: EntryAction, name: string) {
+    if (!client) throw new Error(t('dock.explorer.entry.failed', { reason: 'not connected' }));
+    if (action.type === 'create') {
+      const target = childPath(action.dir, name);
+      const entry = await client.fsCreate(target, action.kind);
+      // Open every folder on the way so the new entry is visible.
+      for (const dir of ancestorsOf(entry.path)) toggleDir(id, dir, true);
+      void cache?.ensureDir(parentOf(entry.path), true);
+      if (action.kind === 'dir') {
+        toggleDir(id, entry.path, true);
+      } else {
+        requestEdit(id, entry.path);
+        selectFile(entry.path);
+      }
+      setFocused(entry.path);
+    } else if (action.type === 'rename') {
+      const target = childPath(parentOf(action.path), name);
+      if (target === action.path) {
+        setEntryAction(null);
+        return;
+      }
+      const entry = await client.fsRename(action.path, target);
+      moveDrafts(id, action.path, entry.path);
+      for (const dir of ancestorsOf(entry.path)) toggleDir(id, dir, true);
+      // Open folders under the old name stay open under the new one.
+      for (const dir of ui.expandedDirs) {
+        const moved = remapPath(dir, action.path, entry.path);
+        if (moved !== null) {
+          toggleDir(id, dir, false);
+          toggleDir(id, moved, true);
+        }
+      }
+      const selected = ui.selectedFile === null ? null : remapPath(ui.selectedFile, action.path, entry.path);
+      if (selected !== null) setSelectedFile(id, selected);
+      void cache?.ensureDir(parentOf(action.path), true);
+      void cache?.ensureDir(parentOf(entry.path), true);
+      setFocused(entry.path);
+    } else {
+      await client.fsDelete(action.path);
+      dropDraftsUnder(id, action.path);
+      if (ui.selectedFile !== null && isSameOrUnder(ui.selectedFile, action.path)) setSelectedFile(id, null);
+      for (const dir of ui.expandedDirs) if (isSameOrUnder(dir, action.path)) toggleDir(id, dir, false);
+      void cache?.ensureDir(parentOf(action.path), true);
+    }
+    setEntryAction(null);
+  }
 
   /* ---------------- file transfers (OS drop in, download out) ---------------- */
   const [dropTarget, setDropTarget] = useState<ExplorerDropTarget | null>(null);
@@ -423,6 +489,36 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
         onSelect: () => void downloadRow(row.path),
       });
     }
+    if (canWrite) {
+      const dir = createDirFor(row.path, row.kind);
+      out.push(
+        {
+          id: 'newFile',
+          label: t('dock.explorer.menu.newFile'),
+          icon: <FilePlus size={13} />,
+          onSelect: () => openEntry({ type: 'create', kind: 'file', dir }),
+        },
+        {
+          id: 'newFolder',
+          label: t('dock.explorer.menu.newFolder'),
+          icon: <FolderPlus size={13} />,
+          onSelect: () => openEntry({ type: 'create', kind: 'dir', dir }),
+        },
+        {
+          id: 'rename',
+          label: t('dock.explorer.menu.rename'),
+          icon: <Pencil size={13} />,
+          onSelect: () => openEntry({ type: 'rename', path: row.path, kind: row.kind }),
+        },
+        {
+          id: 'delete',
+          label: t('dock.explorer.menu.delete'),
+          icon: <Trash2 size={13} />,
+          danger: true,
+          onSelect: () => openEntry({ type: 'delete', path: row.path, kind: row.kind }),
+        },
+      );
+    }
     // Only a local workspace has a file the OS can open; the host never offers
     // this (`system_open` is always false), and a remote path means nothing here.
     if (isFile && workspace.remoteWorkspaceId === null && isHosted()) {
@@ -507,6 +603,36 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
             {showHidden ? <Eye size={13} /> : <EyeOff size={13} />}
           </button>
         </Tip>
+        {canWrite ? (
+          <>
+            <Tip label={t('dock.explorer.newFile')}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-compact"
+                aria-label={t('dock.explorer.newFile')}
+                onClick={() => {
+                  const row = items.find((r) => r.path === focusPath);
+                  openEntry({ type: 'create', kind: 'file', dir: row ? createDirFor(row.path, row.kind) : '' });
+                }}
+              >
+                <FilePlus size={13} />
+              </button>
+            </Tip>
+            <Tip label={t('dock.explorer.newFolder')}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-compact"
+                aria-label={t('dock.explorer.newFolder')}
+                onClick={() => {
+                  const row = items.find((r) => r.path === focusPath);
+                  openEntry({ type: 'create', kind: 'dir', dir: row ? createDirFor(row.path, row.kind) : '' });
+                }}
+              >
+                <FolderPlus size={13} />
+              </button>
+            </Tip>
+          </>
+        ) : null}
         <Tip label={t('dock.explorer.refresh')}>
           <button
             type="button"
@@ -627,6 +753,15 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
           label={t('dock.explorer.menu.label')}
           items={menuItems(menu.row)}
           onClose={() => setMenu(null)}
+        />
+      ) : null}
+
+      {entryAction !== null ? (
+        <ExplorerEntryDialog
+          key={entryKey.current}
+          action={entryAction}
+          onCancel={() => setEntryAction(null)}
+          onSubmit={submitEntry}
         />
       ) : null}
     </div>

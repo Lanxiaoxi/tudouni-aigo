@@ -24,6 +24,10 @@ const (
 	MsgFsRead      = "fs_read"
 	MsgFsReadBytes = "fs_read_bytes"
 	MsgFsSearch    = "fs_search"
+	MsgFsWrite     = "fs_write"
+	MsgFsCreate    = "fs_create"
+	MsgFsRename    = "fs_rename"
+	MsgFsDelete    = "fs_delete"
 
 	MsgGitStatus = "git_status"
 	MsgGitDiff   = "git_diff"
@@ -55,6 +59,7 @@ const (
 // RequestNames lists what a front end may send, in spec order.
 var RequestNames = []string{
 	MsgFsList, MsgFsStat, MsgFsRead, MsgFsReadBytes, MsgFsSearch,
+	MsgFsWrite, MsgFsCreate, MsgFsRename, MsgFsDelete,
 	MsgGitStatus, MsgGitDiff,
 	MsgTermList, MsgTermCreate, MsgTermAttach, MsgTermDetach,
 	MsgTermInput, MsgTermResize, MsgTermKill, MsgTermClose,
@@ -83,6 +88,10 @@ const (
 	CodeUnsupported = "unsupported"
 	CodeInternal    = "internal"
 	CodeBadVersion  = "bad_version"
+	// CodeConflict: an `fs_write` whose base no longer matches the file on disk.
+	CodeConflict = "conflict"
+	// CodeExists: a create or rename onto a path that is already taken.
+	CodeExists = "exists"
 )
 
 // wireError is a failure that will be reported to the front end as-is.
@@ -107,6 +116,7 @@ type Capabilities struct {
 	Files                bool `json:"files"`
 	FileWatch            bool `json:"file_watch"`
 	FileRangeRead        bool `json:"file_range_read"`
+	FileWrite            bool `json:"file_write"`
 	Git                  bool `json:"git"`
 	Terminal             bool `json:"terminal"`
 	TerminalOutputReplay bool `json:"terminal_output_replay"`

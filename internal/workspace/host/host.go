@@ -195,6 +195,7 @@ func Run(opts Options) int {
 		Files:                true,
 		FileWatch:            h.watcher != nil,
 		FileRangeRead:        true,
+		FileWrite:            true,
 		Git:                  gitinfo.Available(),
 		Terminal:             true,
 		TerminalOutputReplay: true,
@@ -383,7 +384,8 @@ func (h *Host) handleLine(line string) bool {
 	switch t {
 	case MsgShutdown:
 		return true
-	case MsgFsList, MsgFsStat, MsgFsRead, MsgFsReadBytes, MsgFsSearch, MsgGitStatus, MsgGitDiff:
+	case MsgFsList, MsgFsStat, MsgFsRead, MsgFsReadBytes, MsgFsSearch,
+		MsgFsWrite, MsgFsCreate, MsgFsRename, MsgFsDelete, MsgGitStatus, MsgGitDiff:
 		h.async(req, func() (any, *wireError) { return h.handleSlow(t, msg) })
 	case MsgTermList, MsgTermCreate, MsgTermAttach, MsgTermDetach, MsgTermInput, MsgTermResize:
 		// Inline: these are quick, and keeping them on the read loop is what keeps

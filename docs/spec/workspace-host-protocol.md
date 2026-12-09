@@ -27,7 +27,7 @@ tudouni-aigo --workspace-host --workspace-id <id> [--root <dir>]
 {"v":1,"t":"result","req":"r12","ok":false,"error":{"code":"not_found","message":"..."}}
 ```
 
-错误码：`bad_request`、`not_found`、`path_escape`、`too_large`、`not_git`、`unsupported`、`internal`、`bad_version`。
+错误码：`bad_request`、`not_found`、`path_escape`、`too_large`、`not_git`、`unsupported`、`internal`、`bad_version`、`conflict`、`exists`。
 
 ### 推送
 
@@ -40,12 +40,13 @@ host 启动后立刻发：
 ```json
 {"v":1,"t":"host_init","workspace_id":"ws-1","root":"/abs/root","host_protocol":1,
  "version":"7.8.0","pid":1234,
- "workspace_capabilities":{"files":true,"file_watch":true,"file_range_read":true,"git":true,
+ "workspace_capabilities":{"files":true,"file_watch":true,"file_range_read":true,"file_write":true,"git":true,
    "terminal":true,"terminal_output_replay":true,"system_open":false}}
 ```
 
 - `file_watch`：watcher 成功启动才为 true。
 - `git`：PATH 里能找到 `git` 才为 true（不要求是仓库）。
+- `file_write`：host 支持 `fs_write`/`fs_create`/`fs_rename`/`fs_delete`。缺失或为 false 时前端只读。
 - `system_open`：host 永远报 false；本地打开由桌面端自己判断（远程不得调用）。
 
 `{"v":1,"t":"shutdown"}`：结束全部终端、停止 watcher、退出码 0。stdin EOF 等同 shutdown。
@@ -61,6 +62,10 @@ host 启动后立刻发：
 | `fs_read` | `path, offset?=0, limit?=262144` | 见下 |
 | `fs_read_bytes` | `path, max?=8388608` | `{path, size, mime, data}`（base64）；`size > max` → `too_large` |
 | `fs_search` | `query, limit?=200` | `{results:[Entry], truncated}`，名字子串匹配（不区分大小写），跳过 `.git`、`node_modules` |
+| `fs_write` | `path, content, base_mtime_ms?, base_size?` | 写后的 `Entry`；只覆盖已有普通文件，见下 |
+| `fs_create` | `path, kind?="file"` | 新建的 `Entry`；`kind`：`file`（空文件）\| `dir`；缺失的父目录一并创建；已存在 → `exists` |
+| `fs_rename` | `from, to` | 新位置的 `Entry`；`to` 已存在 → `exists`（仅大小写不同的同一文件除外）；目录不能移进自身 → `bad_request` |
+| `fs_delete` | `path` | `{}`；目录连同内容删除，链接只删链接本身 |
 
 `Entry`：`{name, path, kind:"file"|"dir"|"link", size, mtime_ms, hidden}`。`hidden` = 名字以 `.` 开头。
 
@@ -68,14 +73,24 @@ host 启动后立刻发：
 
 ```json
 {"path":"a.go","size":12000,"offset":0,"bytes_read":4096,"content":"...",
- "next_offset":4096,"truncated":true,"total_lines":null,"encoding":"utf-8","status":"ok","mime":"text/x-go"}
+ "next_offset":4096,"truncated":true,"total_lines":null,"encoding":"utf-8","status":"ok","mime":"text/x-go",
+ "mtime_ms":1733900000000}
 ```
+
+- `mtime_ms`：读取时文件的修改时间，供 `fs_write` 的 `base_mtime_ms` 回传。
 
 - 读取前先 stat；只读 `[offset, offset+limit)`，不整读入内存。
 - 片段末尾若切在 UTF-8 字符中间，回退到字符边界；`next_offset` 指向下一个未读字节，读到文件尾时为 `null`。
 - `truncated` = 还有未读内容。`total_lines` 只在一次读完整个文件时给出，其余为 `null`（不得把已读行数报成总行数）。
 - `status`：`ok` | `binary`（前 8KB 含 NUL）| `non_utf8`（不是合法 UTF-8）。后两种 `content` 为 `""`，不是错误。
 - 目录：`bad_request`。
+
+写操作（`fs_write`/`fs_create`/`fs_rename`/`fs_delete`）：
+
+- 是用户本人的操作，**不经过** Agent 的权限策略，也不拒绝控制面（`.tudouni` 等「只能手改」的文件）；路径边界与读请求相同（`path_escape`）。
+- 目标不能是工作区根（`""`/`"."`）→ `bad_request`。
+- `fs_write`：`content` 按原样写入（UTF-8，换行与 BOM 由前端保留），上限 16MB（`too_large`）。给了 `base_mtime_ms`/`base_size` 而磁盘上的文件已经不一致 → `conflict`，不写入；两者都省略表示明确覆盖。写入走「同目录临时文件 + rename」，rename 失败（Windows 上文件被占用）时退回原地写。目标不存在 → `not_found`；不是普通文件 → `bad_request`。
+- 同一 host 的写请求串行执行；写完的变化照常经 watcher 以 `workspace_event` 推送。
 
 ## Git（`git_*`）
 

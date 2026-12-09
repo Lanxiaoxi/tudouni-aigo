@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/tools"
@@ -54,6 +55,10 @@ type entry struct {
 type filesystemService struct {
 	ws   *tools.Workspace
 	root string
+	// writeMu serialises the mutating requests. Requests run concurrently, and
+	// the check-then-act of a conflict test or an "already exists" test is only
+	// meaningful if no other request from this host acts in between.
+	writeMu sync.Mutex
 }
 
 func newFilesystemService(ws *tools.Workspace) *filesystemService {
@@ -110,6 +115,14 @@ func (s *filesystemService) handle(ctx context.Context, t string, msg map[string
 		return s.readBytes(msg)
 	case MsgFsSearch:
 		return s.search(ctx, msg)
+	case MsgFsWrite:
+		return s.write(msg)
+	case MsgFsCreate:
+		return s.create(msg)
+	case MsgFsRename:
+		return s.rename(msg)
+	case MsgFsDelete:
+		return s.remove(msg)
 	}
 	return nil, errf(CodeUnsupported, "unknown message %q", t)
 }
@@ -260,6 +273,8 @@ func (s *filesystemService) read(msg map[string]any) (any, *wireError) {
 		"path": target.rel, "size": size, "offset": offset64, "bytes_read": 0,
 		"content": "", "next_offset": nil, "truncated": false, "total_lines": nil,
 		"encoding": "utf-8", "status": "ok", "mime": mimeFor(target.rel, ""),
+		// The version an editor sends back as `base_mtime_ms` with `fs_write`.
+		"mtime_ms": info.ModTime().UnixMilli(),
 	}
 
 	// Binary is judged on the head of the file whatever the offset: a PNG read
