@@ -24,6 +24,7 @@ import type { TicketStartMemory } from '@/ticket/view';
 import type { TaskWorkspaceRef } from '@/task/tasks';
 import type { DockMode, DockPane, DockPick, GitSelection, WorkspaceUiState } from './workspaceDock/uiState';
 import type { DockShortcut } from './workspaceDock/shortcuts';
+import type { DockContext, DockWindowRect } from './workspaceDock/windowRole';
 
 /** What one inbox drain did, for the sentence the board shows afterwards. */
 export interface InboxScanResult {
@@ -459,6 +460,17 @@ export interface AppStore {
    * cleared when the dock closes or leaves the Explorer.
    */
   dockPick: DockPick;
+  /**
+   * The dock's display mode (dock-detached-window.md §3.1): `false` = a column
+   * of the main window, `true` = its own window. A preference, persisted, and
+   * independent of `dockOpen` (closing the detached window keeps it `true`, D9).
+   */
+  dockDetached: boolean;
+  /** Where the detached window was (physical pixels), `null` = default place. */
+  dockWindowRect: DockWindowRect | null;
+  /** Only in the detached dock window: the workspace the main window is on.
+   *  `null` everywhere else (and in the dock window while there is none). */
+  dockContext: DockContext | null;
   /**
    * The per-workspace UI state, keyed by `workspaceIdFor(root, remoteWorkspaceId)`
    * (§9.2). Persisted in its own record (`workspaceDock/persist.ts`). Read it
@@ -1353,6 +1365,11 @@ export interface AppStore {
   setDockTermVisible(visible: boolean): void;
   setDockTermMaximized(maximized: boolean): void;
   setDockPane(pane: DockPane): void;
+  /** Switch the display mode. Opening/closing the other window is the
+   *  bridge's job; this only records the preference (and persists it). */
+  setDockDetached(detached: boolean): void;
+  /** Remember where the detached window is (persisted). */
+  setDockWindowRect(rect: DockWindowRect | null): void;
 
   /* ---- Workspace Dock: per workspace (all take the id from `workspaceIdFor`) ---- */
   /** Open (`true`), close (`false`) or toggle (omitted) one directory. */

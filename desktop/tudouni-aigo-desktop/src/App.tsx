@@ -217,7 +217,9 @@ export function App() {
   // instead. Like the board rule above, giving way is *derived* — the person's
   // `sidebarVisible` is not written, so the rail returns when the room does.
   const windowWidth = useWindowWidth();
-  const dockOpen = useApp((s) => s.dockOpen);
+  // Detached, the dock is a window of its own: this one neither draws it nor
+  // grows for it, and the rails keep their room (dock-detached-window.md §3.1).
+  const dockOpen = useApp((s) => s.dockOpen && !s.dockDetached);
   const dockWidthPref = useApp((s) => s.dockWidth);
   const dockLayout = planDockLayout({
     windowWidth,

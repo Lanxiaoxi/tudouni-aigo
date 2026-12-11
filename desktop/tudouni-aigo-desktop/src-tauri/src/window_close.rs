@@ -119,7 +119,10 @@ pub(crate) fn finish_close(window: tauri::Window) {
 
     let app = window.app_handle().clone();
     thread::spawn(move || {
-        let _ = shutdown_blocking(app, None);
+        let _ = shutdown_blocking(app.clone(), None);
+        // The detached dock goes first: it only ever closes with the app (D5),
+        // and the app exits when its last window is gone.
+        crate::dock_window::destroy_dock(&app);
         let _ = window.destroy();
     });
 }
@@ -199,6 +202,7 @@ pub(crate) fn close_prompt_answer(window: tauri::Window, choice: CloseChoice) ->
 #[tauri::command]
 pub(crate) fn window_destroy(window: tauri::Window) -> Result<(), String> {
     end_close_prompt();
+    crate::dock_window::destroy_dock(window.app_handle());
     window
         .destroy()
         .map_err(|e| format!("could not close the window: {e}"))

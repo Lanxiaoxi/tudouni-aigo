@@ -248,6 +248,11 @@ class FakeClient implements TermHostClient {
       gap: fromSeq < start,
     };
   }
+  detaches: string[] = [];
+  async termDetach(id: string) {
+    this.calls.push('detach');
+    this.detaches.push(id);
+  }
   async termInput(id: string, data: string) {
     this.inputs.push({ id, data });
   }
@@ -565,4 +570,92 @@ test('manager: disposeWorkspace drops views and stops following the host', async
   assert.equal(views[0]!.disposed, true);
   client.push('t1', 0, 'late');
   assert.equal(views[0]!.written.text, '');
+});
+
+/* ---------------- hand-over to the detached dock window ---------------- */
+
+test('manager: suspend detaches every attached terminal once', async () => {
+  const { client, manager } = setup();
+  seed(client, 't1', 'a');
+  seed(client, 't2', 'b');
+  await manager.open(target);
+  await manager.suspend();
+  assert.equal(manager.suspended, true);
+  assert.deepEqual([...client.detaches].sort(), ['t1', 't2']);
+  await manager.suspend();
+  assert.equal(client.detaches.length, 2, 'nothing is attached any more, so nothing is detached again');
+});
+
+test('manager: while suspended, output is not written, nothing resizes, term_exit still updates', async () => {
+  const { client, views, manager } = setup();
+  seed(client, 't1', 'hi');
+  await manager.open(target);
+  manager.mount('ws', 't1', {});
+  await wait(10);
+  const resizes = client.resizes.length;
+  await manager.suspend();
+  client.push('t1', 2, ' there');
+  assert.equal(views[0]!.written.text, 'hi');
+  assert.equal(manager.lastSeq('ws', 't1'), 2);
+  views[0]!.size = { cols: 140, rows: 40 };
+  manager.refit('ws', 't1');
+  await wait(10);
+  assert.equal(client.resizes.length, resizes);
+  client.emitExit('t1', 3);
+  assert.equal(manager.terminals('ws')[0]!.state, 'exited');
+  assert.equal(manager.terminals('ws')[0]!.exitCode, 3);
+});
+
+test('manager: a reconnect while suspended reconciles but does not attach', async () => {
+  const { client, manager } = setup();
+  seed(client, 't1', '');
+  await manager.open(target);
+  await manager.suspend();
+  const attaches = client.attaches.length;
+  client.setConnection('disconnected');
+  client.setConnection('ready');
+  await wait();
+  assert.equal(client.attaches.length, attaches);
+  // An explicit sync (terminals_changed) also only reconciles.
+  seed(client, 't2', '');
+  await manager.sync('ws');
+  assert.equal(client.attaches.length, attaches);
+  assert.equal(manager.terminals('ws').length, 2);
+});
+
+test('manager: resume attaches from lastSeq, never creates, and drops what the host closed meanwhile', async () => {
+  const { client, views, manager } = setup();
+  seed(client, 't1', 'abc');
+  seed(client, 't2', 'xyz');
+  await manager.open(target);
+  await manager.suspend();
+  // The other window wrote more output and closed t2.
+  client.push('t1', 3, 'def');
+  client.terms = client.terms.filter((t) => t.id !== 't2');
+  client.attaches = [];
+  manager.resume();
+  await wait();
+  assert.equal(manager.suspended, false);
+  assert.deepEqual(client.attaches, [{ id: 't1', from: 3 }]);
+  assert.equal(views[0]!.written.text, 'abcdef', 'the missed output is replayed once, not repeated');
+  assert.equal(client.calls.includes('create'), false);
+  assert.deepEqual(manager.terminals('ws').map((t) => t.id), ['t1']);
+  assert.equal(views[1]!.disposed, true);
+});
+
+test('manager: detachAll detaches without disposing or suspending', async () => {
+  const { client, views, manager } = setup();
+  seed(client, 't1', '');
+  await manager.open(target);
+  await manager.detachAll();
+  assert.deepEqual(client.detaches, ['t1']);
+  assert.equal(views[0]!.disposed, false);
+  assert.equal(manager.suspended, false);
+});
+
+test('manager: create is refused while suspended', async () => {
+  const { manager } = setup();
+  await manager.open(target);
+  manager.markSuspended();
+  await assert.rejects(manager.create('ws'));
 });

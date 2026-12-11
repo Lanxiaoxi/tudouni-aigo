@@ -8,6 +8,7 @@
  * forgotten file tree, never a lost layout.
  */
 import { sanitizeWorkspaceUiMap, type WorkspaceUiState } from './uiState';
+import { isDockWindow } from './windowRole';
 
 export const WORKSPACE_UI_STORAGE_KEY = 'aigo.workspaceDock.ui';
 
@@ -22,6 +23,8 @@ export function loadWorkspaceUi(): Record<string, WorkspaceUiState> {
 }
 
 export function saveWorkspaceUi(map: Record<string, WorkspaceUiState>): void {
+  // The detached dock window edits, the main window stores (one writer).
+  if (isDockWindow()) return;
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(WORKSPACE_UI_STORAGE_KEY, JSON.stringify(map));

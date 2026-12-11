@@ -9,6 +9,7 @@ import { App } from './App';
 import { applyDelta } from '@/state/entries';
 import { createSessionBucket, useApp } from '@/state/store';
 import { watchSplashHandover } from '@/splash';
+import { installDockBridge } from '@/dock/bridge';
 
 const host = document.getElementById('root');
 if (!host) throw new Error('#root not found');
@@ -64,3 +65,7 @@ createRoot(host).render(
 // not scheduled — which is what made the window wait out its deadline. See
 // `src/splash.ts`.
 watchSplashHandover();
+
+// The detached Workspace Dock's main-window half, outside React for the same
+// reason: it must answer the dock window while this one sits in the tray.
+installDockBridge();

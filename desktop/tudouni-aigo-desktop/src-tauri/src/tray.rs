@@ -100,6 +100,7 @@ pub(crate) fn make_tray(app: &AppHandle) -> tauri::Result<()> {
                 let shutdown_handle = app.clone();
                 thread::spawn(move || {
                     let _ = shutdown_blocking(shutdown_handle, None);
+                    crate::dock_window::destroy_dock(&app);
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.destroy();
                     }

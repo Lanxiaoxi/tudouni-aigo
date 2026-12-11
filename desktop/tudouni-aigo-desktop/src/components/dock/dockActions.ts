@@ -21,6 +21,7 @@ import { composerCaret, placeComposerCaret } from '@/components/chrome/composerB
 import { ancestorsOf } from '@/state/workspaceDock/dataCache';
 import { workspaceRelativePath } from '@/state/workspaceDock/relPath';
 import { selectActiveWorkspaceKey } from '@/state/workspaceDock/selectors';
+import { dockWindowOps, isDockWindow, sendToMain } from '@/state/workspaceDock/windowRole';
 
 export type TerminalRequestHandler = (cwd: string) => void;
 
@@ -55,6 +56,11 @@ export function onTerminalRequest(cb: TerminalRequestHandler): () => void {
 
 /** Put `path` into the draft as its own word, at the caret. */
 export function insertPathIntoComposer(path: string): void {
+  // The composer is the main window's: the detached dock hands the path over.
+  if (isDockWindow()) {
+    sendToMain({ t: 'insert_path', path });
+    return;
+  }
   const s = useApp.getState();
   const key = s.activeKey;
   if (key === null) return;
@@ -71,6 +77,10 @@ export function insertPathIntoComposer(path: string): void {
  * workspace, local or remote, so there is nothing to upload).
  */
 export function attachWorkspaceFile(path: string): void {
+  if (isDockWindow()) {
+    sendToMain({ t: 'attach_file', path });
+    return;
+  }
   const s = useApp.getState();
   const key = s.activeKey;
   if (key === null) return;
@@ -101,5 +111,8 @@ export function revealWorkspaceFile(path: string): boolean {
   s.setWorkspaceSelectedFile(ws.workspaceId, rel);
   s.setDockMode('explorer');
   s.setDockPane('viewer');
+  // Detached: the tree state above reaches the other window with the next
+  // context push; the pane is that window's own, so it is asked for.
+  if (!isDockWindow() && s.dockDetached) dockWindowOps().reveal(rel);
   return true;
 }

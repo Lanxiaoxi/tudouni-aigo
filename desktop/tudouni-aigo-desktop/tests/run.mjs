@@ -503,6 +503,10 @@ const SUITES = [
   'dock-state.test.ts',
   // The Explorer's file-choosing state and the deliverable-card path conversion.
   'dock-pick.test.ts',
+  // The detached dock window (dock-detached-window.md): one storage writer,
+  // the slice's routing in each window, the context's section revisions and
+  // commands, and how X / dock-in / a vanished window leave the prefs.
+  'dock-detach.test.ts',
   // Terminal recovery (docs/design/workspace-dock.md 7.4-7.6): the byte-offset
   // dedupe and gap rules, and the manager's bookkeeping against a fake host and
   // a fake emulator — a tab switch disposes nothing, a reconnect attaches from

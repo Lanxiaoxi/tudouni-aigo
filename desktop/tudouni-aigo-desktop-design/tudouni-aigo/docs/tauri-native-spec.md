@@ -109,5 +109,5 @@ apply();
 ## 6. 其他原生约束
 
 - WebView2 运行时：Tauri 2 默认引导安装，CI 打包用 `tauri build` 内置下载器（国内构建慢属正常，别改 HTTP 源）。
-- 单窗口应用：不注册第二个 webview 窗口；弹层一律 DOM（--z-dialog）。
+- 主窗口之外只允许外侧栏独立窗口（label `dock`，见 `dock-detached-window.md`），最多一个；弹层仍一律 DOM（--z-dialog）。
 - 文件对话框、系统通知等走 `@tauri-apps/plugin-dialog` / `plugin-notification`，不手撸 Rust。

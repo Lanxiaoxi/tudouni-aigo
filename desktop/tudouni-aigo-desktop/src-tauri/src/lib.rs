@@ -114,6 +114,10 @@ mod ssh_backend;
 /// rather than a link to it.
 mod ssh_config;
 
+/// The Workspace Dock's detached window and the context the two windows
+/// share. See its module doc for why the context is pulled, not passed in a URL.
+mod dock_window;
+
 mod system;
 mod tray;
 mod window_close;
@@ -204,6 +208,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(Bridge::default())
         .manage(crate::workspace_host::WorkspaceHostRegistry::default())
+        .manage(crate::dock_window::DockContextStore::default())
         .invoke_handler(tauri::generate_handler![
             crate::runtime_commands::runtime_attach,
             crate::runtime_commands::runtime_pref_mirror,
@@ -294,6 +299,13 @@ pub fn run() {
             crate::workspace_host::host_list,
             crate::workspace_transfer::workspace_upload,
             crate::workspace_transfer::workspace_download,
+            // The detached Workspace Dock window (dock-detached-window.md §7).
+            crate::dock_window::dock_window_open,
+            crate::dock_window::dock_window_focus,
+            crate::dock_window::dock_window_focus_main,
+            crate::dock_window::dock_window_close,
+            crate::dock_window::dock_context_set,
+            crate::dock_window::dock_context_get,
         ])
         // The tray is built in `setup` rather than in a builder callback so it
         // can use the app handle the same way the commands do; it must exist
@@ -329,7 +341,10 @@ pub fn run() {
             });
             Ok(())
         })
-        .on_window_event(window_close::on_close_requested)
+        .on_window_event(|window, event| {
+            window_close::on_close_requested(window, event);
+            dock_window::on_window_event(window, event);
+        })
         .build(tauri::generate_context!())
         .expect("the Tauri application failed to start")
         .run(|app, event| {

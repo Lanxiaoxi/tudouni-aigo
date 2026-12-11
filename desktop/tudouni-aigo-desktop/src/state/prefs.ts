@@ -24,6 +24,7 @@
 import { syncFromStore } from './desktopData';
 import { clampDockNavWidth, clampDockTermHeight, clampDockWidth } from './workspaceDock/budget';
 import type { DockMode } from './workspaceDock/uiState';
+import { isDockWindow, type DockWindowRect } from './workspaceDock/windowRole';
 import type { AppStore, QuietMode, SidebarBlockKey } from './store';
 
 /**
@@ -113,9 +114,36 @@ type Prefs = {
   dockTermHeight: number | null;
   dockTermVisible: boolean;
   dockTermMaximized: boolean;
+  /** The dock's display mode: `false` = docked in this window, `true` = its own
+   *  window (dock-detached-window.md §3.1). Independent of `dockOpen`. */
+  dockDetached: boolean;
+  /** Where the detached window was, physical pixels; `null` = default place. */
+  dockWindowRect: DockWindowRect | null;
 };
 
-function loadPrefs(): Prefs {
+/**
+ * A remembered window rect, or `null`. Four finite numbers with a positive
+ * size; anything else is a corrupted record. Whether it is still on a screen is
+ * the Rust side's question (`dock_window_open`), which knows the monitors.
+ */
+export function sanitizeDockWindowRect(raw: unknown): DockWindowRect | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+  const x = n(r.x);
+  const y = n(r.y);
+  const width = n(r.width);
+  const height = n(r.height);
+  if (x === null || y === null || width === null || height === null) return null;
+  if (width <= 0 || height <= 0) return null;
+  return { x, y, width, height };
+}
+
+/**
+ * Read the record. `source` is for tests: a string (or `null` for "nothing
+ * stored") instead of the window's localStorage.
+ */
+export function loadPrefs(source?: string | null): Prefs {
   const fallback: Prefs = {
     quiet: 'off',
     sidebarVisible: true,
@@ -135,9 +163,11 @@ function loadPrefs(): Prefs {
     dockTermHeight: null,
     dockTermVisible: true,
     dockTermMaximized: false,
+    dockDetached: false,
+    dockWindowRect: null,
   };
   try {
-    const raw = localStorage.getItem('aigo.prefs');
+    const raw = source !== undefined ? source : localStorage.getItem('aigo.prefs');
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<Prefs>;
     // Read off the raw record: a legacy build persisted a **boolean** from
@@ -211,6 +241,8 @@ function loadPrefs(): Prefs {
         typeof parsed.dockTermVisible === 'boolean' ? parsed.dockTermVisible : fallback.dockTermVisible,
       dockTermMaximized:
         typeof parsed.dockTermMaximized === 'boolean' ? parsed.dockTermMaximized : fallback.dockTermMaximized,
+      dockDetached: typeof parsed.dockDetached === 'boolean' ? parsed.dockDetached : fallback.dockDetached,
+      dockWindowRect: sanitizeDockWindowRect(parsed.dockWindowRect),
     };
   } catch {
     return fallback;
@@ -225,6 +257,11 @@ function loadPrefs(): Prefs {
  * `syncFromStore`, which is a no-op when nothing the file holds has moved.
  */
 export function persistPrefs(s: AppStore, quiet?: { key: string; value: QuietMode }): void {
+  // The detached dock window never writes: the main window is the one writer of
+  // both this record and `desktop.json`, and the dock's edits reach it as
+  // patches (dock-detached-window.md §3.2). Two writers of a whole-record
+  // overwrite would undo each other.
+  if (isDockWindow()) return;
   syncFromStore(s);
   try {
     localStorage.setItem(
@@ -251,6 +288,8 @@ export function persistPrefs(s: AppStore, quiet?: { key: string; value: QuietMod
         dockTermHeight: s.dockTermHeight,
         dockTermVisible: s.dockTermVisible,
         dockTermMaximized: s.dockTermMaximized,
+        dockDetached: s.dockDetached,
+        dockWindowRect: s.dockWindowRect,
       }),
     );
   } catch {

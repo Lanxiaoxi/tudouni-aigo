@@ -980,6 +980,8 @@ Host 协议第一版不做代码生成，Go 与 TS 两侧各自定义，但必�
 
 如果支持多个桌面窗口，导航位置应允许按 `window_id + workspace_id` 独立保存，避免窗口之间互相覆盖 UI 选择状态。
 
+> 已实现的选择（桌面端 8.17.0，`desktop/tudouni-aigo-desktop-design/dock-detached-window.md`）：外侧栏可以弹出成**最多一个**独立窗口。独立期间外侧栏状态由独立窗口**编辑**、以补丁发给主窗口，由主窗口**唯一落盘**（`aigo.prefs`、`aigo.workspaceDock.ui`）。两个窗口不会同时编辑同一份外侧栏状态，所以不需要按 `window_id` 分存。
+
 前端缓存也必须使用 workspace_id 隔离。
 
 ### 9.3 Workspace Runtime 状态
@@ -1316,7 +1318,7 @@ Go 侧涉及 `internal/protocol`、`internal/runtime`、WorkspaceManager、Files
 - 终端在对话主区域与 Dock 之间自由移动。
 - Runtime 重启后 PTY 继续运行的独立进程托管。
 - 通用 Workspace 插件系统。
-- 复杂的多窗口终端抢占与协作功能。
+- 复杂的多窗口终端抢占与协作功能。（外侧栏独立窗口不属于这一类：终端任何时刻只有一个主人，弹出/停靠时按 `dock-detached-window.md` §4.1 / §5 先 detach 再 attach 交接。）
 
 这些功能都可以建立在当前基础设施上扩展，不应该成为第一版的前置依赖。
 

@@ -54,12 +54,15 @@ export function hostTargetOfSession(s: AppStore, key: string | null): WorkspaceT
 
 /** The host target of the workspace on screen. */
 export function activeHostTarget(s: AppStore): WorkspaceTarget | null {
+  // The detached dock window: the main window's workspace, as handed over.
+  if (s.dockContext) return s.dockContext.target;
   return hostTargetOfSession(s, s.activeKey);
 }
 
 /** The workspace id of the screen — a string, so it is a safe selector. `null`
  *  when nothing is open. Does not require the remote entry to still exist. */
 export function activeWorkspaceIdOf(s: AppStore): string | null {
+  if (s.dockContext) return s.dockContext.key.workspaceId;
   const bucket = activeRuntime(s);
   if (bucket === null) return null;
   if (bucket.remoteWorkspaceId !== null) return bucket.remoteWorkspaceId;

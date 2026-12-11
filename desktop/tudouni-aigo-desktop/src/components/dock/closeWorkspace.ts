@@ -11,6 +11,7 @@ import { workspaceHosts } from '@/workspaceHost';
 import { useApp } from '@/state/store';
 import { forgetWorkspaceData } from '@/state/workspaceDock/dataCache';
 import { terminalHosts } from './terminal/hostManager';
+import { dockWindowOps } from '@/state/workspaceDock/windowRole';
 
 /** Terminals of this workspace that still have a live process. */
 export function runningTerminalCount(workspaceId: string): number {
@@ -25,6 +26,9 @@ export function runningTerminalCount(workspaceId: string): number {
  * released first so it does not see the host going away as a failure to report.
  */
 export async function closeWorkspaceResources(workspaceId: string): Promise<void> {
+  // The detached dock holds its own client and terminal views for this
+  // workspace; it lets them go before the host ends (a no-op when docked).
+  dockWindowOps().workspaceClosed(workspaceId);
   terminalHosts.disposeWorkspace(workspaceId);
   forgetWorkspaceData(workspaceId);
   useApp.getState().forgetWorkspaceUi(workspaceId);

@@ -14,6 +14,7 @@
  */
 import { useApp } from '@/state/store';
 import { attachWorkspaceFile } from '../dockActions';
+import { isDockWindow } from '@/state/workspaceDock/windowRole';
 
 const THRESHOLD_PX = 5;
 let suppressClickUntil = 0;
@@ -33,6 +34,9 @@ export function beginPathDrag(
   label: string,
 ): void {
   if (start.button !== 0) return;
+  // The composer is in another window, and a pointer drag cannot cross
+  // windows: the context menu's "attach" is the way there (§9).
+  if (isDockWindow()) return;
   let ghost: HTMLDivElement | null = null;
   let over = false;
 

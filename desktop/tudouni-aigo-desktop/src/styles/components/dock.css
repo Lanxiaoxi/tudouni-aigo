@@ -127,6 +127,40 @@
   flex: none;
 }
 
+/* Pop-out + close, side by side at the head's right end. */
+.dock-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ---------------- the detached dock window ----------------
+   Its own document (`dock.html`): the title bar, then the dock filling the rest.
+   The window is the column, so there is no `.app-dock` around it and no slide. */
+.dock-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--lb-surface);
+}
+
+.dock-window > .dock {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dock-window .tb-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  color: var(--fg-faint);
+}
+
 /* The master switch sits in the top bar, outside the dock. */
 .dock-toggle {
   flex: none;

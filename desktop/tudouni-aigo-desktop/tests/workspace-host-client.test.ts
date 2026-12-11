@@ -254,6 +254,34 @@ test('results are correlated by req, in any order', async () => {
   assert.equal((await c).repo, false);
 });
 
+test('the default request id prefix is still r', async () => {
+  const { transport, client } = await ready();
+  void client.fsList('src').catch(() => undefined);
+  await tick();
+  assert.match(String(transport.last('fs_list').req), /^r\d+$/);
+});
+
+test('two windows with different prefixes on one transport never claim each other\'s results', async () => {
+  const transport = new FakeTransport();
+  const main = new WorkspaceHostClient(target(), { transport, requestIdPrefix: 'm-aaaa-' });
+  const dock = new WorkspaceHostClient(target(), { transport, requestIdPrefix: 'd-bbbb-' });
+  await main.connect();
+  await dock.connect();
+  const fromMain = main.fsList('main-dir');
+  const fromDock = dock.fsList('dock-dir');
+  await tick();
+  const reqs = transport.sent.filter((s) => s.msg.t === 'fs_list').map((s) => String(s.msg.req));
+  assert.equal(reqs.length, 2);
+  // Same counter value in both windows, different ids on the wire.
+  assert.deepEqual(reqs.map((r) => r.replace(/^.*-/, '')), ['1', '1']);
+  assert.notEqual(reqs[0], reqs[1]);
+  // The broadcast reaches both clients; each claims only its own.
+  transport.reply('local:abc', reqs[1], { path: 'dock-dir', entries: [], truncated: false });
+  transport.reply('local:abc', reqs[0], { path: 'main-dir', entries: [], truncated: false });
+  assert.equal((await fromMain).path, 'main-dir');
+  assert.equal((await fromDock).path, 'dock-dir');
+});
+
 test('request parameters and the envelope reach the wire as the spec names them', async () => {
   const { transport, client } = await ready();
   void client.fsRead('a.go', { offset: 10, limit: 20 }).catch(() => undefined);

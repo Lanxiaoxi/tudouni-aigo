@@ -14,8 +14,16 @@ import { DOCK_SHORTCUT_ARIA, DOCK_SHORTCUT_LABELS } from '@/state/workspaceDock/
 export function DockToggle() {
   const t = useT();
   const open = useApp((s) => s.dockOpen);
+  const detached = useApp((s) => s.dockDetached);
   const toggleDock = useApp((s) => s.toggleDock);
-  const label = open ? t('dock.toggle.close') : t('dock.toggle.open');
+  // Detached, the same switch shows or closes the dock's own window.
+  const label = detached
+    ? open
+      ? t('dock.toggle.closeWindow')
+      : t('dock.toggle.openWindow')
+    : open
+      ? t('dock.toggle.close')
+      : t('dock.toggle.open');
   return (
     <Tip label={`${label} (${DOCK_SHORTCUT_LABELS.dock})`}>
       <button

@@ -72,9 +72,13 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         splash: fileURLToPath(new URL('./splash.html', import.meta.url)),
+        // The detached Workspace Dock window (`label: "dock"`, created by
+        // `dock_window.rs`). Unlike the splash it has a script entry, so it
+        // gets its own fixed name beside the main one.
+        dock: fileURLToPath(new URL('./dock.html', import.meta.url)),
       },
       output: {
-        entryFileNames: 'assets/index.js',
+        entryFileNames: (chunk) => (chunk.name === 'dock' ? 'assets/dock.js' : 'assets/index.js'),
         chunkFileNames: 'assets/[name].js',
         assetFileNames: 'assets/[name][extname]',
       },

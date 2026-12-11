@@ -1,4 +1,14 @@
-import { ArrowLeft, ChevronDown, ChevronUp, FolderTree, GitBranch, Maximize2, Minimize2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  FolderTree,
+  GitBranch,
+  Maximize2,
+  Minimize2,
+  SquareArrowOutUpRight,
+  X,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
@@ -30,6 +40,9 @@ export interface WorkspaceDockProps {
    * from (see `useDockCapabilities`).
    */
   capabilities?: DockCapabilities | null;
+  /** Drawn in the detached dock window: the head has no pop-out and no X (the
+   *  window's own title bar has "dock back in" and close). */
+  detached?: boolean;
 }
 
 const MODES: { mode: DockMode; icon: ReactNode; label: 'dock.mode.explorer' | 'dock.mode.git' }[] = [
@@ -50,7 +63,7 @@ const MODES: { mode: DockMode; icon: ReactNode; label: 'dock.mode.explorer' | 'd
  * The terminal area is independent of the mode: switching Explorer/Git never
  * touches it, and folding or maximizing it is presentation only.
  */
-export function WorkspaceDock({ layout, capabilities }: WorkspaceDockProps) {
+export function WorkspaceDock({ layout, capabilities, detached = false }: WorkspaceDockProps) {
   const t = useT();
   const workspace = useActiveWorkspaceKey();
   const mode = useApp((s) => s.dockMode);
@@ -60,6 +73,7 @@ export function WorkspaceDock({ layout, capabilities }: WorkspaceDockProps) {
   const termVisible = useApp((s) => s.dockTermVisible);
   const termMaximized = useApp((s) => s.dockTermMaximized);
   const setDockOpen = useApp((s) => s.setDockOpen);
+  const setDockDetached = useApp((s) => s.setDockDetached);
   const setDockMode = useApp((s) => s.setDockMode);
   const setDockNavWidth = useApp((s) => s.setDockNavWidth);
   const setDockTermHeight = useApp((s) => s.setDockTermHeight);
@@ -172,16 +186,30 @@ export function WorkspaceDock({ layout, capabilities }: WorkspaceDockProps) {
             );
           })}
         </div>
-        <Tip label={t('dock.toggle.close')}>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon btn-compact dock-close"
-            aria-label={t('dock.toggle.close')}
-            onClick={() => setDockOpen(false)}
-          >
-            <X size={13} />
-          </button>
-        </Tip>
+        {detached ? null : (
+          <span className="dock-head-actions">
+            <Tip label={t('dock.popOut')}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-compact dock-popout"
+                aria-label={t('dock.popOut')}
+                onClick={() => setDockDetached(true)}
+              >
+                <SquareArrowOutUpRight size={13} />
+              </button>
+            </Tip>
+            <Tip label={t('dock.toggle.close')}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-compact dock-close"
+                aria-label={t('dock.toggle.close')}
+                onClick={() => setDockOpen(false)}
+              >
+                <X size={13} />
+              </button>
+            </Tip>
+          </span>
+        )}
       </div>
 
       <div className={`dock-upper${maximized ? ' is-hidden' : ''}`}>{upperBody}</div>

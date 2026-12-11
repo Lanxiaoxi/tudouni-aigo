@@ -81,6 +81,12 @@ export interface HostClientOptions {
   /** How long to wait for `host_init` once `host_attach` has returned. The ssh
    *  dial happens inside `host_attach` and has its own budget. Default 20 s. */
   initTimeoutMs?: number;
+  /** Prefix of every request id. Default `r`. Host events are broadcast to
+   *  every window, so two windows talking to one host must not number their
+   *  requests the same way: a result is claimed by id, and `r3` from one
+   *  window would otherwise resolve `r3` in the other. The host echoes the id
+   *  back verbatim (`host.go` reads it as an opaque string). */
+  requestIdPrefix?: string;
 }
 
 export interface RequestOptions {
@@ -176,6 +182,7 @@ export class WorkspaceHostClient {
   private readonly transport: HostTransport;
   private readonly requestTimeoutMs: number;
   private readonly initTimeoutMs: number;
+  private readonly requestIdPrefix: string;
 
   private conn: WorkspaceConnection = IDLE_CONNECTION;
   private pending = new Map<string, Pending>();
@@ -207,6 +214,7 @@ export class WorkspaceHostClient {
     this.transport = options.transport;
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.initTimeoutMs = options.initTimeoutMs ?? DEFAULT_INIT_TIMEOUT_MS;
+    this.requestIdPrefix = options.requestIdPrefix ?? 'r';
   }
 
   /* ---------------- state ---------------- */
@@ -727,7 +735,7 @@ export class WorkspaceHostClient {
       );
     }
     this.counter += 1;
-    const req = `r${this.counter}`;
+    const req = `${this.requestIdPrefix}${this.counter}`;
     // The envelope goes last: a parameter can never overwrite `v`, `t` or `req`.
     const line = JSON.stringify({ ...params, v: HOST_ENVELOPE_VERSION, t, req });
     const timeoutMs = options.timeoutMs ?? this.requestTimeoutMs;

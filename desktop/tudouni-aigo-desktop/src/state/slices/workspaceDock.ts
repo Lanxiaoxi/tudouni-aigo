@@ -9,6 +9,15 @@
  *   - **per workspace** — `workspaceUi[workspaceId]`. Persisted in its own
  *     record, and never on a session bucket: two conversations in one directory
  *     share it, and closing one must not forget where the person was.
+ *
+ * **Two windows** (dock-detached-window.md §3.2, §4.5). The main window is the
+ * only writer of storage. In the detached dock window this slice is an editor:
+ * every change is applied locally and sent to the main window as a patch
+ * (`sendToMain`), and closing the dock there runs that window's X flow. In the
+ * main window, while the dock is detached, the actions change local state as
+ * before — the bridge (`src/dock/bridge.ts`) pushes it to the other window and
+ * opens or closes that window from `dockOpen && dockDetached` — and the ones a
+ * person uses to *reach* the dock also bring its window to the front.
  */
 import type { StoreContext } from '../storeContext';
 import type { AppStore } from '../storeShape';
@@ -17,6 +26,13 @@ import { clampDockNavWidth, clampDockTermHeight, clampDockWidth } from '../works
 import { saveWorkspaceUi } from '../workspaceDock/persist';
 import { applyDockShortcut } from '../workspaceDock/shortcuts';
 import { withDirExpanded, withWorkspaceUi, type WorkspaceUiState } from '../workspaceDock/uiState';
+import {
+  DOCK_PATCH_KEYS,
+  dockWindowOps,
+  isDockWindow,
+  sendToMain,
+  type DockWindowPrefsPatch,
+} from '../workspaceDock/windowRole';
 
 type DockSliceKeys =
   | 'setDockOpen'
@@ -32,6 +48,8 @@ type DockSliceKeys =
   | 'setDockTermVisible'
   | 'setDockTermMaximized'
   | 'setDockPane'
+  | 'setDockDetached'
+  | 'setDockWindowRect'
   | 'toggleWorkspaceDir'
   | 'setWorkspaceSelectedFile'
   | 'setWorkspaceGitSelection'
@@ -47,13 +65,37 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
     const s = get();
     const changed = (Object.keys(patch) as (keyof AppStore)[]).some((k) => s[k] !== patch[k]);
     if (!changed) return;
+    if (isDockWindow()) {
+      // The dock window cannot hide itself by flipping a flag: closing is the X
+      // flow (hand the terminals back first). Everything else is an edit for
+      // the main window to store.
+      const { dockOpen, ...rest } = patch;
+      if (Object.keys(rest).length > 0) set(rest);
+      const forward: DockWindowPrefsPatch = {};
+      for (const key of DOCK_PATCH_KEYS) {
+        if (key in rest) (forward as Record<string, unknown>)[key] = (rest as Record<string, unknown>)[key];
+      }
+      if (Object.keys(forward).length > 0) sendToMain({ t: 'prefs', patch: forward });
+      if (dockOpen === false) dockWindowOps().close();
+      return;
+    }
     set(patch);
     persistPrefs(get());
   };
 
+  /** Main window, dock detached and shown: bring its window to the front. */
+  const focusDetached = () => {
+    if (isDockWindow()) return;
+    const s = get();
+    if (s.dockDetached && s.dockOpen) dockWindowOps().focus();
+  };
+
   /** Abandon a pending file choice (a no-op when there is none). */
   const clearPick = () => {
-    if (get().dockPick !== null) set({ dockPick: null });
+    if (get().dockPick === null) return;
+    set({ dockPick: null });
+    // The choice was the main window's; it has to forget it too.
+    if (isDockWindow()) sendToMain({ t: 'pick_end', done: false });
   };
 
   /** Patch one workspace's state; a no-op patch writes nothing. */
@@ -62,7 +104,8 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
     const after = withWorkspaceUi(before, workspaceId, patch);
     if (after === before) return;
     set({ workspaceUi: after });
-    saveWorkspaceUi(after);
+    if (isDockWindow()) sendToMain({ t: 'workspace_ui', workspaceId, ui: after[workspaceId] ?? null });
+    else saveWorkspaceUi(after);
   };
 
   return {
@@ -71,6 +114,7 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
       // screen to make it with.
       if (!open) clearPick();
       setWindow({ dockOpen: open });
+      if (open) focusDetached();
     },
 
     toggleDock() {
@@ -86,21 +130,27 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
       // A file choice only makes sense in the Explorer, so leaving it cancels.
       if (mode !== 'explorer') clearPick();
       setWindow({ dockMode: mode, dockOpen: true });
+      focusDetached();
     },
 
     startDockPick(pick) {
       // Window state, not persisted (see `DockPick`). The navigator half is shown
       // because the choice is made there, even if the single-column layout was
-      // left on the viewer.
+      // left on the viewer. Detached, the state reaches the other window with
+      // the next context push, and the choice is made there (D4).
       set({ dockPick: pick, dockPane: 'navigator' });
       setWindow({ dockMode: 'explorer', dockOpen: true });
+      focusDetached();
     },
 
     finishDockPick() {
       // Hands back what was pending so the caller acts on it exactly once; a
       // second click finds `null` and behaves like an ordinary selection.
       const pending = get().dockPick;
-      if (pending !== null) set({ dockPick: null });
+      if (pending !== null) {
+        set({ dockPick: null });
+        if (isDockWindow()) sendToMain({ t: 'pick_end', done: true });
+      }
       return pending;
     },
 
@@ -116,6 +166,7 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
         clearPick();
       }
       setWindow(patch);
+      if (patch.dockOpen !== false) focusDetached();
     },
 
     setDockWidth(px) {
@@ -132,6 +183,7 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
 
     setDockTermVisible(visible) {
       setWindow({ dockTermVisible: visible });
+      if (visible) focusDetached();
     },
 
     setDockTermMaximized(maximized) {
@@ -141,6 +193,27 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
     setDockPane(pane) {
       // Not persisted: a relaunch starts at the navigator.
       if (get().dockPane !== pane) set({ dockPane: pane });
+    },
+
+    setDockDetached(detached) {
+      if (isDockWindow()) return;
+      setWindow({ dockDetached: detached });
+    },
+
+    setDockWindowRect(rect) {
+      if (isDockWindow()) return;
+      const cur = get().dockWindowRect;
+      if (
+        cur !== null &&
+        rect !== null &&
+        cur.x === rect.x &&
+        cur.y === rect.y &&
+        cur.width === rect.width &&
+        cur.height === rect.height
+      ) {
+        return;
+      }
+      setWindow({ dockWindowRect: rect });
     },
 
     toggleWorkspaceDir(workspaceId, path, open) {
@@ -172,7 +245,8 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
       const after = { ...before };
       delete after[workspaceId];
       set({ workspaceUi: after });
-      saveWorkspaceUi(after);
+      if (isDockWindow()) sendToMain({ t: 'workspace_ui', workspaceId, ui: null });
+      else saveWorkspaceUi(after);
     },
   };
 }

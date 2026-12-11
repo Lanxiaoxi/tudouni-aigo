@@ -44,6 +44,7 @@ export interface TermHostClient {
   termList(): Promise<Term[]>;
   termCreate(params?: { cwd?: string; cols?: number; rows?: number; title?: string }): Promise<Term>;
   termAttach(id: string, fromSeq?: number): Promise<TermAttachResult>;
+  termDetach(id: string): Promise<void>;
   termInput(id: string, data: string): Promise<void>;
   termResize(id: string, cols: number, rows: number): Promise<void>;
   termKill(id: string): Promise<void>;
@@ -170,9 +171,71 @@ export class TerminalHostManager {
   private readonly infoCache = new Map<string, readonly TerminalInfo[]>();
   private stampCounter = 0;
   private lastSize: TermSize = DEFAULT_SIZE;
+  /**
+   * The terminals belong to another window (the detached dock). The host keeps
+   * one attach per terminal, so a second attacher overrides the first and any
+   * detach stops output for both (dock-detached-window.md §5): while
+   * suspended this window neither attaches, nor writes output, nor resizes.
+   */
+  private suspendedFlag = false;
 
   constructor(options: TerminalHostManagerOptions) {
     this.opts = options;
+  }
+
+  /* ---------------- hand-over between windows ---------------- */
+
+  get suspended(): boolean {
+    return this.suspendedFlag;
+  }
+
+  /**
+   * Hand the terminals to another window: detach every attached one, then stop
+   * attaching. Resolves once every detach has been answered, which is what
+   * lets the caller open the other window only afterwards — a detach that
+   * arrived after the new owner's attach would cut the new owner off.
+   */
+  async suspend(): Promise<void> {
+    this.suspendedFlag = true;
+    await this.detachAttached();
+  }
+
+  /** Mark suspended without detaching anything (at launch, nothing is attached yet). */
+  markSuspended(): void {
+    this.suspendedFlag = true;
+  }
+
+  /**
+   * Take the terminals back: every bound workspace is re-synced, which drops
+   * what the host no longer has, adds what was created elsewhere (attached from
+   * 0) and re-attaches the rest from their own `lastSeq`.
+   */
+  resume(): void {
+    if (!this.suspendedFlag) return;
+    this.suspendedFlag = false;
+    for (const workspaceId of this.bindings.keys()) void this.sync(workspaceId).catch(noop);
+  }
+
+  /** Before a window that owns the terminals goes away: detach them all,
+   *  without disposing anything or touching the hosts. */
+  async detachAll(): Promise<void> {
+    await this.detachAttached();
+  }
+
+  private async detachAttached(): Promise<void> {
+    const jobs: Promise<void>[] = [];
+    for (const entry of this.entries.values()) {
+      if (entry.resizeTimer !== null) clearTimeout(entry.resizeTimer);
+      entry.resizeTimer = null;
+      const binding = this.bindings.get(entry.workspaceId);
+      const wasAttached = entry.attachedEpoch !== -1;
+      entry.attachedEpoch = -1;
+      if (entry.disposed || entry.hostLost || !wasAttached || !binding || !binding.client.isReady) continue;
+      // A failed detach (terminal already gone, host gone) leaves nothing to
+      // hand over, so it is not an error.
+      jobs.push(binding.client.termDetach(entry.id).catch(noop));
+    }
+    await Promise.all(jobs);
   }
 
   /* ---------------- observation ---------------- */
@@ -275,10 +338,14 @@ export class TerminalHostManager {
           this.markLost(workspaceId);
         }
       }),
+      // Broadcast output still reaches a suspended window; it is not ours to
+      // write, and `lastSeq` must stay where the detach left it for `resume`.
       client.onTermOutput((e) => {
+        if (this.suspendedFlag) return;
         this.entries.get(keyOf(workspaceId, e.id))?.stream.output(e.seq, e.data);
       }),
       client.onTermGap((e) => {
+        if (this.suspendedFlag) return;
         this.entries.get(keyOf(workspaceId, e.id))?.stream.skip(e.from_seq, e.to_seq);
       }),
       client.onTermExit((e) => this.onExit(workspaceId, e)),
@@ -343,6 +410,8 @@ export class TerminalHostManager {
       if (!seen.has(entry.id) && !entry.hostLost && entry.stamp < stamp) this.drop(entry);
     }
     this.touch(workspaceId);
+    // Suspended: reconcile only (keeps the counts right), never attach.
+    if (this.suspendedFlag) return;
     await Promise.all(listed.map((e) => this.attach(e, binding)));
   }
 
@@ -391,6 +460,7 @@ export class TerminalHostManager {
   }
 
   private async attach(entry: Entry, binding: Binding): Promise<void> {
+    if (this.suspendedFlag) return;
     if (entry.disposed || entry.attaching || entry.attachedEpoch === binding.epoch) return;
     entry.attaching = true;
     entry.stream.beginAttach();
@@ -450,6 +520,7 @@ export class TerminalHostManager {
 
   /** Create a terminal (`cwd` is workspace-relative), attach it, return its id. */
   async create(workspaceId: string, options: { cwd?: string } = {}): Promise<string> {
+    if (this.suspendedFlag) throw new Error('the terminals are owned by the detached dock window');
     const binding = this.requireBinding(workspaceId);
     const params: { cwd?: string; cols: number; rows: number } = {
       cols: this.lastSize.cols,
@@ -465,7 +536,7 @@ export class TerminalHostManager {
   /** End the process; the tab and its exit code stay (`term_kill`). */
   async kill(workspaceId: string, id: string): Promise<void> {
     const entry = this.entries.get(keyOf(workspaceId, id));
-    if (!entry || entry.hostLost) return;
+    if (!entry || entry.hostLost || this.suspendedFlag) return;
     const binding = this.requireBinding(workspaceId);
     await binding.client.termKill(id);
     if (entry.state === 'running') {
@@ -482,7 +553,7 @@ export class TerminalHostManager {
    *  terminal that ended with its host has nothing on the host to remove. */
   async close(workspaceId: string, id: string): Promise<void> {
     const entry = this.entries.get(keyOf(workspaceId, id));
-    if (!entry) return;
+    if (!entry || this.suspendedFlag) return;
     if (!entry.hostLost) {
       try {
         await this.requireBinding(workspaceId).client.termClose(id);
@@ -508,6 +579,7 @@ export class TerminalHostManager {
     const entry = this.entries.get(keyOf(workspaceId, id));
     const binding = this.bindings.get(workspaceId);
     if (!entry || !binding || entry.state === 'exited' || !binding.client.isReady) return;
+    if (this.suspendedFlag) return;
     binding.client.termInput(id, data).catch(noop);
   }
 
@@ -566,6 +638,8 @@ export class TerminalHostManager {
       entry.resizeTimer = null;
     }
     if (entry.state === 'exited') return;
+    // The PTY has one size, and it is the owner's.
+    if (this.suspendedFlag) return;
     if (entry.sentSize && entry.sentSize.cols === size.cols && entry.sentSize.rows === size.rows) return;
     entry.resizeTimer = setTimeout(() => {
       entry.resizeTimer = null;

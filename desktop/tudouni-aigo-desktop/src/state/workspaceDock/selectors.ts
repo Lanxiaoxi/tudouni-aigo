@@ -27,6 +27,9 @@ export interface ActiveWorkspaceKey {
 
 /** Pure form, for tests and for non-React callers. Allocates; hooks go through `useShallow`. */
 export function selectActiveWorkspaceKey(s: AppStore): ActiveWorkspaceKey | null {
+  // The detached dock window has no sessions of its own: it shows whatever the
+  // main window handed it (dock-detached-window.md §3.3).
+  if (s.dockContext) return s.dockContext.key;
   if (s.activeKey === null) return null;
   const root = activeWorkspaceOf(s);
   if (root.trim() === '') return null;

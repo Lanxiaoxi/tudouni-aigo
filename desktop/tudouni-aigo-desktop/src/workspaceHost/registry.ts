@@ -60,13 +60,16 @@ export function selectConnection(
 export interface WorkspaceHostRegistryOptions {
   transport: HostTransport;
   store?: WorkspaceHostStore;
-  client?: Pick<HostClientOptions, 'requestTimeoutMs' | 'initTimeoutMs'>;
+  client?: Pick<HostClientOptions, 'requestTimeoutMs' | 'initTimeoutMs' | 'requestIdPrefix'>;
 }
 
 export class WorkspaceHostRegistry {
   readonly store: WorkspaceHostStore;
   private readonly transport: HostTransport;
-  private readonly clientOptions: Pick<HostClientOptions, 'requestTimeoutMs' | 'initTimeoutMs'>;
+  private readonly clientOptions: Pick<
+    HostClientOptions,
+    'requestTimeoutMs' | 'initTimeoutMs' | 'requestIdPrefix'
+  >;
   private clients = new Map<string, WorkspaceHostClient>();
   private offs = new Map<string, () => void>();
 
@@ -173,9 +176,24 @@ export class WorkspaceHostRegistry {
 
 export const workspaceHostStore: WorkspaceHostStore = createWorkspaceHostStore();
 
+/**
+ * This window's request-id prefix: `m-` in the main window, `d-` in the
+ * detached dock, plus a random segment per page load so a reopened dock window
+ * cannot claim results meant for its predecessor. Decided from the document's
+ * path rather than from `isDockWindow()` because this module is evaluated
+ * before any entry gets to mark the window.
+ */
+function windowRequestPrefix(): string {
+  const dock =
+    typeof location !== 'undefined' && /(^|\/)dock\.html$/.test(location.pathname);
+  const salt = Math.random().toString(36).slice(2, 6).padEnd(4, '0');
+  return `${dock ? 'd' : 'm'}-${salt}-`;
+}
+
 export const workspaceHosts = new WorkspaceHostRegistry({
   transport: tauriHostTransport,
   store: workspaceHostStore,
+  client: { requestIdPrefix: windowRequestPrefix() },
 });
 
 /** React hook: one workspace's connection. `null` is "no workspace". */

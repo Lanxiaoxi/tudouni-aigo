@@ -144,6 +144,9 @@ export function createAppStore() {
     dockTermMaximized: prefs.dockTermMaximized,
     dockPane: 'navigator',
     dockPick: null,
+    dockDetached: prefs.dockDetached,
+    dockWindowRect: prefs.dockWindowRect,
+    dockContext: null,
     workspaceUi: loadWorkspaceUi(),
     // The user data starts from the in-memory copy, which at module load is
     // the empty shelf: the file that holds it is read asynchronously by
