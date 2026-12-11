@@ -23,6 +23,7 @@ import { isHosted } from '@/runtime/tauri';
 import { isBootSettled } from '@/splash';
 import { terminalHosts } from '@/components/dock/terminal/hostManager';
 import { attachWorkspaceFile, insertPathIntoComposer } from '@/components/dock/dockActions';
+import { followDetachedTerminals } from '@/components/dock/closeWorkspace';
 import { ContextTracker, dockOutcome } from './context';
 
 /** How long the dock window gets to finish its close flow after being asked. */
@@ -222,8 +223,9 @@ export function installDockBridge(): void {
         if (msg.done) void invoke('dock_window_focus_main').catch(() => undefined);
         break;
       case 'terminals_changed':
-        // Suspended: reconcile only, which is what keeps the counts right.
-        void terminalHosts.sync(msg.workspaceId).catch(() => undefined);
+        // Suspended: bind if needed and reconcile only, which is what keeps
+        // the counts (and the close confirmation) right.
+        void followDetachedTerminals(msg.workspaceId).catch(() => undefined);
         break;
       case 'rect':
         useApp.getState().setDockWindowRect(msg.rect);

@@ -659,3 +659,56 @@ test('manager: create is refused while suspended', async () => {
   manager.markSuspended();
   await assert.rejects(manager.create('ws'));
 });
+
+test('manager: create after a host restart does not reuse the ended tab with the same id', async () => {
+  const { client, views, manager } = setup();
+  seed(client, 't1', 'x'.repeat(2200));
+  await manager.open(target);
+  client.setConnection('disconnected');
+  // The new host has no terminals and numbers its first one t1 again.
+  client.terms = [];
+  client.output = new Map();
+  client.nextId = 1;
+  client.setConnection('ready');
+  await wait();
+  assert.equal(manager.terminals('ws')[0]!.hostLost, true);
+
+  const id = await manager.create('ws');
+  assert.equal(id, 't1');
+  assert.equal(views.length, 2, 'a fresh view, not the ended one');
+  assert.equal(views[0]!.disposed, true);
+  const info = manager.terminals('ws');
+  assert.equal(info.length, 1);
+  assert.equal(info[0]!.hostLost, false);
+  assert.equal(info[0]!.state, 'running');
+
+  client.push('t1', 0, 'NEW-PROMPT');
+  assert.equal(views[1]!.written.text, 'NEW-PROMPT');
+  await manager.kill('ws', 't1');
+  assert.ok(client.calls.includes('kill'), 'kill reaches the host');
+});
+
+test('manager: a suspend during an in-flight attach detaches it, and resume attaches again', async () => {
+  const { client, manager } = setup();
+  seed(client, 't1', 'abc');
+  const realAttach = client.termAttach.bind(client);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  client.termAttach = async (id, from) => {
+    await gate;
+    return realAttach(id, from);
+  };
+  const opening = manager.open(target);
+  await wait();
+  await manager.suspend();
+  assert.deepEqual(client.detaches, [], 'nothing was attached yet');
+  release();
+  await opening;
+  assert.deepEqual(client.detaches, ['t1'], 'the late attach is handed back');
+
+  client.termAttach = realAttach;
+  const before = client.attaches.length;
+  manager.resume();
+  await wait();
+  assert.equal(client.attaches.length, before + 1, 'resume attaches it again');
+});

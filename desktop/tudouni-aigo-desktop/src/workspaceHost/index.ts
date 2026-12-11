@@ -46,7 +46,14 @@ export {
   type TerminalInfo,
   type ViewFactory,
 } from './terminalHostManager';
-export { activeHostTarget, activeWorkspaceIdOf, hostTargetOfSession } from './target';
+export {
+  activeHostTarget,
+  activeWorkspaceIdOf,
+  hostTargetOfSession,
+  hostTargetOfWorkspaceId,
+  localHostTarget,
+  remoteHostTarget,
+} from './target';
 export { localWorkspaceId, workspaceIdOf } from './workspaceId';
 export { isHostAvailable } from './tauri';
 export type { HostAttachRequest, HostAttachResponse, HostLineHandlers, HostTransport } from './transport';

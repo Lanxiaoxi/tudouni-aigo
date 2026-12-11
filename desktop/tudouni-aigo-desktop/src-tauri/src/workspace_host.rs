@@ -48,11 +48,12 @@
 //! `host_attach` idempotent even when two calls race.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -84,6 +85,92 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 const KILL_GRACE: Duration = Duration::from_secs(2);
 
 const SHUTDOWN_POLL: Duration = Duration::from_millis(50);
+
+/// Lines a host's writer thread may hold before `host_send` refuses more.
+/// Generous (keystrokes and requests are small), and bounded so a wedged host
+/// cannot grow memory without limit.
+const INPUT_QUEUE: usize = 1024;
+
+/* ============================================================
+   Input: one writer thread per host
+   ============================================================ */
+
+/// A host's stdin, written only by its writer thread.
+///
+/// **Why not through the process handle.** Writing used to happen under the
+/// process mutex, which `kill`, `try_wait` and `shutdown` also take. A write
+/// that blocked (a local host whose pipe was full; a remote one waiting out
+/// the ssh write timeout three times over) therefore held up the kill meant to
+/// end it, the wait thread that reports exits, and the app's exit hook. One
+/// thread per host owning the input also writes lines in the order they were
+/// queued, which concurrent `spawn_blocking` writers racing for a lock did not
+/// guarantee.
+trait HostInput: Send {
+    fn write_line(&mut self, line: &str) -> std::io::Result<()>;
+    /// The `shutdown` line, then close the input.
+    fn shutdown(&mut self) -> std::io::Result<()>;
+}
+
+impl HostInput for ssh_backend::ChannelStdin {
+    fn write_line(&mut self, line: &str) -> std::io::Result<()> {
+        ssh_backend::ChannelStdin::write_line(self, line)
+    }
+    fn shutdown(&mut self) -> std::io::Result<()> {
+        ssh_backend::ChannelStdin::shutdown(self)
+    }
+}
+
+/// A local host's stdin pipe. `None` once closed.
+struct LocalInput(Option<std::process::ChildStdin>);
+
+impl HostInput for LocalInput {
+    fn write_line(&mut self, line: &str) -> std::io::Result<()> {
+        let stdin = self
+            .0
+            .as_mut()
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "stdin already closed"))?;
+        stdin.write_all(line.as_bytes())?;
+        stdin.write_all(b"\n")?;
+        stdin.flush()
+    }
+    fn shutdown(&mut self) -> std::io::Result<()> {
+        if let Some(mut stdin) = self.0.take() {
+            stdin.write_all(b"{\"v\":1,\"t\":\"shutdown\"}\n")?;
+            stdin.flush()?;
+            // Dropping the handle closes the pipe.
+        }
+        Ok(())
+    }
+}
+
+/// What a host's writer thread is asked to do.
+enum WriterMsg {
+    /// Write one line; the outcome goes back to the `host_send` waiting on it.
+    Line(String, mpsc::Sender<std::io::Result<()>>),
+    /// Write `shutdown` and close the input. Nobody waits for the outcome: the
+    /// shutdown path watches for the exit and kills what does not leave.
+    Shutdown,
+}
+
+/// Starts the writer thread and returns its queue. The thread ends when every
+/// sender is gone (the registry entry was removed) or after a shutdown.
+fn start_writer(mut input: Box<dyn HostInput>) -> SyncSender<WriterMsg> {
+    let (tx, rx) = mpsc::sync_channel::<WriterMsg>(INPUT_QUEUE);
+    thread::spawn(move || {
+        for msg in rx {
+            match msg {
+                WriterMsg::Line(line, reply) => {
+                    let _ = reply.send(input.write_line(&line));
+                }
+                WriterMsg::Shutdown => {
+                    let _ = input.shutdown();
+                    return;
+                }
+            }
+        }
+    });
+    tx
+}
 
 /* ============================================================
    Pure parts: arguments, validation, reasons
@@ -266,6 +353,9 @@ impl std::fmt::Debug for HostConnection {
 
 struct HostEntry {
     process: SharedProcess,
+    /// The host's input queue (see [`start_writer`]). Dropped with the entry,
+    /// which ends the writer thread.
+    writer: SyncSender<WriterMsg>,
     generation: u64,
     /// True once we asked it to end, so its exit is reported as a shutdown.
     requested: bool,
@@ -314,6 +404,7 @@ struct ShutdownTarget {
     workspace_id: String,
     generation: u64,
     process: SharedProcess,
+    writer: SyncSender<WriterMsg>,
 }
 
 impl RegistryState {
@@ -352,9 +443,19 @@ impl RegistryState {
         }
     }
 
+    #[cfg(test)]
     fn process_of(&self, workspace_id: &str) -> Option<SharedProcess> {
         match self.hosts.get(workspace_id) {
             Some(Slot::Running(entry)) => Some(entry.process.clone()),
+            _ => None,
+        }
+    }
+
+    /// The input queue of a running host, unless it has been asked to end
+    /// (nothing written after `shutdown` would be read).
+    fn writer_of(&self, workspace_id: &str) -> Option<SyncSender<WriterMsg>> {
+        match self.hosts.get(workspace_id) {
+            Some(Slot::Running(entry)) if !entry.requested => Some(entry.writer.clone()),
             _ => None,
         }
     }
@@ -433,6 +534,7 @@ impl RegistryState {
                     workspace_id: workspace_id.clone(),
                     generation: entry.generation,
                     process: entry.process.clone(),
+                    writer: entry.writer.clone(),
                 });
             }
         }
@@ -483,6 +585,8 @@ impl WorkspaceHostRegistry {
 /// A started process and its two output streams, local or remote.
 struct Started {
     process: SharedProcess,
+    /// The input half, kept apart from `process` (see [`HostInput`]).
+    input: Box<dyn HostInput>,
     stdout: Box<dyn Read + Send>,
     stderr: Box<dyn Read + Send>,
     remote: bool,
@@ -529,11 +633,11 @@ fn start_local(workspace_id: &str, root: &str) -> Result<Started, String> {
     let stdin = child.stdin.take().ok_or("the host has no stdin")?;
     let stdout = child.stdout.take().ok_or("the host has no stdout")?;
     let stderr = child.stderr.take().ok_or("the host has no stderr")?;
-    let process: SharedProcess = Arc::new(Mutex::new(Box::new(LocalRuntimeProcess::new(
-        child, stdin,
-    ))));
+    let process: SharedProcess =
+        Arc::new(Mutex::new(Box::new(LocalRuntimeProcess::without_stdin(child))));
     Ok(Started {
         process,
+        input: Box::new(LocalInput(Some(stdin))),
         stdout: Box::new(stdout),
         stderr: Box::new(stderr),
         remote: false,
@@ -557,9 +661,11 @@ fn start_remote(
     let target = target_of(connection);
     let (process, stdout, stderr) = ssh_backend::connect(&target, &command)
         .map_err(|e| format!("could not start the remote workspace host: {e}"))?;
+    let input = process.stdin_handle();
     let process: SharedProcess = Arc::new(Mutex::new(Box::new(process)));
     Ok(Started {
         process,
+        input: Box::new(input),
         stdout: Box::new(stdout),
         stderr: Box::new(stderr),
         remote: true,
@@ -642,6 +748,7 @@ fn attach_blocking(
     let ssh = if started.remote { connection.as_ref().map(target_of) } else { None };
     let entry = HostEntry {
         process: started.process.clone(),
+        writer: start_writer(started.input),
         generation,
         requested: false,
         root,
@@ -806,11 +913,10 @@ pub(crate) fn shutdown_hosts_blocking(app: &AppHandle, only: Option<&str>) {
     }
 
     for target in &targets {
-        // Outside the registry lock: a remote write can wait out the ssh write
-        // timeout. A failure is reported by the exit path.
-        if let Ok(mut process) = target.process.lock() {
-            let _ = process.shutdown();
-        }
+        // Queued behind whatever input is pending, and never waited for: a
+        // wedged writer must not hold up the grace period or the kill below.
+        // A full queue skips the polite step; the kill still comes.
+        let _ = target.writer.try_send(WriterMsg::Shutdown);
     }
 
     let all: Vec<&ShutdownTarget> = targets.iter().collect();
@@ -885,26 +991,34 @@ pub(crate) async fn host_attach(
 /// Write one protocol line to one workspace's host. The line arrives already
 /// encoded (including `v`); nothing here parses it.
 ///
-/// The process handle is cloned out under the registry lock and written to
-/// after releasing it, like `runtime_send`: a wedged remote connection must not
-/// hold the lock every other workspace needs.
+/// The line goes to the host's writer thread (see [`HostInput`]): queued in
+/// arrival order, written without touching the process lock that kill and
+/// exit detection need. The call still answers with the write's outcome.
 #[tauri::command]
 pub(crate) async fn host_send(
     app: AppHandle,
     workspace_id: String,
     line: String,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let process = registry_of(&app)
-            .lock()
-            .process_of(&workspace_id)
-            .ok_or("that workspace's host is not running")?;
-        let mut process = process
-            .lock()
-            .map_err(|_| "the workspace host lock is poisoned")?;
-        process
-            .write_line(&line)
-            .map_err(|e| format!("could not write to the workspace host: {e}"))
+    // Queued on the command's own task, before any `spawn_blocking`: two
+    // sends invoked in order are queued in order.
+    let writer = registry_of(&app)
+        .lock()
+        .writer_of(&workspace_id)
+        .ok_or("that workspace's host is not running")?;
+    let (reply_tx, reply_rx) = mpsc::channel();
+    match writer.try_send(WriterMsg::Line(line, reply_tx)) {
+        Ok(()) => {}
+        Err(TrySendError::Full(_)) => {
+            return Err("the workspace host is not reading its input".to_string())
+        }
+        Err(TrySendError::Disconnected(_)) => {
+            return Err("that workspace's host is not running".to_string())
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || match reply_rx.recv() {
+        Ok(result) => result.map_err(|e| format!("could not write to the workspace host: {e}")),
+        Err(_) => Err("the workspace host ended before the line was written".to_string()),
     })
     .await
     .map_err(|error| format!("the workspace host send task failed: {error}"))?
@@ -963,6 +1077,8 @@ mod tests {
     fn entry(generation: u64, root: &str, remote_id: Option<&str>) -> HostEntry {
         HostEntry {
             process: Arc::new(Mutex::new(Box::new(Fake { pid: Some(7) }))),
+            // No writer thread: the registry never writes, it hands out the queue.
+            writer: mpsc::sync_channel(1).0,
             generation,
             requested: false,
             root: root.to_string(),
@@ -1134,6 +1250,77 @@ mod tests {
         assert!(!state.commit("w1", entry(generation + 1, "/a", None)));
         assert!(!state.commit("nope", entry(generation, "/a", None)));
         assert!(state.commit("w1", entry(generation, "/a", None)));
+    }
+
+    /// Records what reached the input, and can be made to block.
+    struct RecordingInput {
+        seen: Arc<Mutex<Vec<String>>>,
+        gate: Option<mpsc::Receiver<()>>,
+    }
+
+    impl HostInput for RecordingInput {
+        fn write_line(&mut self, line: &str) -> std::io::Result<()> {
+            if let Some(gate) = &self.gate {
+                let _ = gate.recv();
+            }
+            self.seen.lock().unwrap().push(line.to_string());
+            Ok(())
+        }
+        fn shutdown(&mut self) -> std::io::Result<()> {
+            self.seen.lock().unwrap().push("<shutdown>".to_string());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_writer_keeps_queue_order_and_shutdown_comes_last() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let writer = start_writer(Box::new(RecordingInput { seen: seen.clone(), gate: None }));
+        let mut replies = Vec::new();
+        for i in 0..50 {
+            let (tx, rx) = mpsc::channel();
+            writer.try_send(WriterMsg::Line(format!("l{i}"), tx)).unwrap();
+            replies.push(rx);
+        }
+        writer.try_send(WriterMsg::Shutdown).unwrap();
+        for rx in replies {
+            assert!(rx.recv().unwrap().is_ok());
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while seen.lock().unwrap().len() < 51 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let seen = seen.lock().unwrap();
+        let expected: Vec<String> =
+            (0..50).map(|i| format!("l{i}")).chain(["<shutdown>".to_string()]).collect();
+        assert_eq!(*seen, expected);
+    }
+
+    #[test]
+    fn a_blocked_write_does_not_hold_the_process_lock() {
+        let (open_tx, open_rx) = mpsc::channel();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let writer = start_writer(Box::new(RecordingInput { seen, gate: Some(open_rx) }));
+        let (tx, _rx) = mpsc::channel();
+        writer.try_send(WriterMsg::Line("stuck".into(), tx)).unwrap();
+        // The write is parked; kill and try_wait still get the process at once.
+        let process: SharedProcess = Arc::new(Mutex::new(Box::new(Fake { pid: None })));
+        assert!(process.try_lock().is_ok());
+        // Shutdown is queued without waiting on the stuck write.
+        let started = Instant::now();
+        let _ = writer.try_send(WriterMsg::Shutdown);
+        assert!(started.elapsed() < Duration::from_millis(100));
+        let _ = open_tx.send(());
+    }
+
+    #[test]
+    fn no_input_is_accepted_once_a_host_is_asked_to_end() {
+        let mut state = RegistryState::default();
+        started(&mut state, "w1", "/a");
+        assert!(state.writer_of("w1").is_some());
+        let _ = state.take_for_shutdown(Some("w1"));
+        assert!(state.writer_of("w1").is_none());
+        assert!(state.writer_of("w2").is_none());
     }
 
     #[test]

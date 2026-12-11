@@ -467,6 +467,14 @@ export class TerminalHostManager {
     try {
       const result = await binding.client.termAttach(entry.id, entry.stream.lastSeq);
       if (entry.disposed) return;
+      if (this.suspendedFlag) {
+        // Handed over while this attach was in flight: `suspend` saw nothing
+        // attached and sent no detach, so give it back now, or the new owner's
+        // attach could be overridden and `resume` would believe it attached.
+        entry.stream.cancelAttach();
+        await binding.client.termDetach(entry.id).catch(noop);
+        return;
+      }
       entry.stream.applyAttach(result.from_seq, result.data, result.gap);
       entry.attachedEpoch = binding.epoch;
       this.applyMeta(entry, result.terminal);
@@ -528,7 +536,16 @@ export class TerminalHostManager {
     };
     if (options.cwd) params.cwd = options.cwd;
     const term = await binding.client.termCreate(params);
-    const entry = this.entries.get(keyOf(workspaceId, term.id)) ?? this.addEntry(workspaceId, term);
+    let entry = this.entries.get(keyOf(workspaceId, term.id));
+    // A host that restarted numbers its terminals from `t1` again, so the new
+    // id can belong to a tab that ended with the old host. That tab's stream
+    // offset and `hostLost` flag describe another PTY: keeping it would drop
+    // the new output as already seen and refuse kill / close.
+    if (entry && (entry.hostLost || entry.createdAt !== term.created_at)) {
+      this.drop(entry);
+      entry = undefined;
+    }
+    entry ??= this.addEntry(workspaceId, term);
     await this.attach(entry, binding);
     return term.id;
   }

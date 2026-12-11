@@ -82,6 +82,7 @@
 use ssh2::{Channel, Session};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -104,6 +105,16 @@ const POLL_INTERVAL: Duration = Duration::from_millis(4);
 /// (and, before the command was made async, the window) for the life of the
 /// session. The shutdown path has a 30 s budget; a single line gets 5 s.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How often libssh2 sends an SSH keepalive on an otherwise quiet session.
+///
+/// Without one, a connection that dies silently (Wi-Fi switch, sleep, a NAT
+/// entry that expired) is indistinguishable from an idle one: nothing is
+/// written, so no write ever fails, and the channel never reports EOF. A
+/// keepalive that asks for a reply puts bytes on the wire, so the OS's own
+/// retransmission timeout turns a dead peer into a socket error that
+/// `try_wait` reports as an exit.
+const KEEPALIVE_INTERVAL_SECS: u32 = 15;
 
 /// The error a write reports once `WRITE_TIMEOUT` has elapsed.
 fn write_timed_out() -> std::io::Error {
@@ -328,10 +339,118 @@ pub struct SshRuntimeProcess {
     // channel clones keep the connection alive until they see EOF or an error.
     // The comment here used to claim the opposite — that declaration order put
     // the channel out of scope first — which was simply not how `ssh2` works.
-    #[allow(dead_code)]
     session: Session,
+    /// A clone of the TCP socket under the session, for `kill`'s last resort.
+    socket: Option<TcpStream>,
     exit_status: Option<i32>,
+    /// A write timed out or the keepalive failed: the connection is gone even
+    /// though the channel has not said EOF. `try_wait` reports it as ended.
+    /// Shared with [`ChannelStdin`], whose writes can be the ones that time out.
+    broken: Arc<AtomicBool>,
 }
+
+impl SshRuntimeProcess {
+    /// A writer onto this channel's stdin that does not go through the
+    /// process handle, so a caller can keep writes off the lock that `kill`
+    /// and `try_wait` need (see `workspace_host`'s writer thread).
+    pub fn stdin_handle(&self) -> ChannelStdin {
+        ChannelStdin { channel: self.channel.clone(), broken: self.broken.clone() }
+    }
+}
+
+/// The channel's input half, shared with the process behind the same channel
+/// lock and, like every other call here, yielding it on `WouldBlock`.
+pub struct ChannelStdin {
+    channel: Arc<Mutex<Channel>>,
+    broken: Arc<AtomicBool>,
+}
+
+impl ChannelStdin {
+    pub fn write_line(&mut self, line: &str) -> std::io::Result<()> {
+        let result = (|| {
+            write_all_yielding(&self.channel, line.as_bytes())?;
+            write_all_yielding(&self.channel, b"\n")?;
+            flush_yielding(&self.channel)
+        })();
+        note_write(&self.broken, &result);
+        result
+    }
+
+    /// The `shutdown` line, then "no more input is coming" (`send_eof`).
+    pub fn shutdown(&mut self) -> std::io::Result<()> {
+        let result = (|| {
+            write_all_yielding(&self.channel, SHUTDOWN_LINE.as_bytes())?;
+            flush_yielding(&self.channel)?;
+            send_eof_yielding(&self.channel)
+        })();
+        note_write(&self.broken, &result);
+        result
+    }
+}
+
+/// A write that timed out means the peer stopped draining: the connection is
+/// wedged, and the next `try_wait` reports it as ended.
+fn note_write(broken: &AtomicBool, result: &std::io::Result<()>) {
+    if let Err(error) = result {
+        if error.kind() == std::io::ErrorKind::TimedOut {
+            broken.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+fn send_eof_yielding(channel: &Arc<Mutex<Channel>>) -> std::io::Result<()> {
+    // The error is converted through `io::Error` before its kind is read:
+    // `ssh2::Error` has no `kind()` of its own, and `would_block` is what
+    // says "the send window is not open yet" rather than "this failed".
+    let deadline = Instant::now() + WRITE_TIMEOUT;
+    loop {
+        let result = {
+            let mut guard = channel.lock().map_err(|_| poisoned())?;
+            guard.send_eof().map_err(std::io::Error::from)
+        };
+        match result {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Err(write_timed_out());
+                }
+                thread::sleep(POLL_INTERVAL)
+            }
+            Err(error) => return Err(std::io::Error::new(std::io::ErrorKind::Other, error)),
+        }
+    }
+}
+
+/// Retries a non-blocking channel operation on `WouldBlock` until `deadline`,
+/// releasing the channel lock between attempts. Gives up quietly: it is used
+/// on the kill path, where the next step (dropping the session) ends the
+/// connection whether or not the close exchange finished.
+fn retry_until(
+    channel: &Arc<Mutex<Channel>>,
+    deadline: Instant,
+    mut op: impl FnMut(&mut Channel) -> Result<(), ssh2::Error>,
+) -> bool {
+    loop {
+        let result = match channel.lock() {
+            Ok(mut guard) => op(&mut guard).map_err(std::io::Error::from),
+            Err(_) => return false,
+        };
+        match result {
+            Ok(()) => return true,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                thread::sleep(POLL_INTERVAL)
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+/// How long `kill` waits for the channel close exchange before tearing the
+/// TCP connection down instead.
+const KILL_CLOSE_BUDGET: Duration = Duration::from_secs(2);
 
 /// What `spawn_remote` needs to reach a host: resolved connection details,
 /// not an alias — alias resolution (`~/.ssh/config`) is a Workspace Manager
@@ -379,7 +498,7 @@ pub fn connect(
     target: &SshTarget,
     command: &str,
 ) -> Result<(SshRuntimeProcess, ChannelStdout, ChannelStderr), String> {
-    let session = dial_session(target)?;
+    let (session, socket) = dial_session_with_socket(target)?;
 
     let mut channel = session
         .channel_session()
@@ -404,6 +523,9 @@ pub fn connect(
     // this is non-blocking-and-retry rather than a read timeout: a timeout would
     // mistake an idle conversation for a dead one after a fixed interval.
     session.set_blocking(false);
+    // Sent from `try_wait`, which the wait loop calls a few times a second;
+    // libssh2 only puts one on the wire once the interval has passed.
+    session.set_keepalive(true, KEEPALIVE_INTERVAL_SECS);
 
     let shared = Arc::new(Mutex::new(channel));
 
@@ -411,7 +533,9 @@ pub fn connect(
         SshRuntimeProcess {
             channel: shared.clone(),
             session,
+            socket,
             exit_status: None,
+            broken: Arc::new(AtomicBool::new(false)),
         },
         ChannelStdout { channel: shared.clone() },
         ChannelStderr { channel: shared },
@@ -429,6 +553,13 @@ pub fn connect(
 /// See `connect`'s own doc for why host key verification is deliberately
 /// not done here either.
 pub fn dial_session(target: &SshTarget) -> Result<Session, String> {
+    dial_session_with_socket(target).map(|(session, _)| session)
+}
+
+/// `dial_session`, also handing back a clone of the TCP socket (when the OS
+/// allows one) so a caller can cut the connection without going through
+/// libssh2 — the kill path's last resort on a wedged connection.
+fn dial_session_with_socket(target: &SshTarget) -> Result<(Session, Option<TcpStream>), String> {
     let address = format!("{}:{}", target.host, target.port);
 
     // Resolve first, then connect with the same budget the handshake is given.
@@ -443,6 +574,9 @@ pub fn dial_session(target: &SshTarget) -> Result<Session, String> {
     let tcp = TcpStream::connect_timeout(&socket, target.connect_timeout)
         .map_err(|e| format!("could not open a TCP connection to {address}: {e}"))?;
 
+    // A second handle onto the same socket; not fatal when the OS refuses.
+    let socket = tcp.try_clone().ok();
+
     let mut session = Session::new().map_err(|e| format!("could not start an SSH session: {e}"))?;
     session.set_tcp_stream(tcp);
     session.set_timeout(target.connect_timeout.as_millis().min(u32::MAX as u128) as u32);
@@ -451,7 +585,7 @@ pub fn dial_session(target: &SshTarget) -> Result<Session, String> {
         .map_err(|e| format!("{address} did not complete the SSH handshake: {e}"))?;
 
     authenticate(&mut session, target)?;
-    Ok(session)
+    Ok((session, socket))
 }
 
 /// Tries each configured identity file in order, then falls back to a
@@ -498,8 +632,24 @@ impl RuntimeProcess for SshRuntimeProcess {
         if let Some(code) = self.exit_status {
             return Ok(Some(code));
         }
+        if self.broken.load(Ordering::SeqCst) {
+            // A connection that stopped taking bytes, or whose keepalive
+            // failed, is gone: -1 is the "ended without a code" convention.
+            self.exit_status = Some(-1);
+            return Ok(Some(-1));
+        }
         let mut channel = self.channel.lock().map_err(|_| poisoned())?;
         if !channel.eof() {
+            // The keepalive is sent here, under the channel lock, because
+            // libssh2 must not be driven from two threads at once. A hard
+            // error (not `WouldBlock`) is a socket the OS has given up on.
+            if let Err(error) = self.session.keepalive_send() {
+                if std::io::Error::from(error).kind() != std::io::ErrorKind::WouldBlock {
+                    self.broken.store(true, Ordering::SeqCst);
+                    self.exit_status = Some(-1);
+                    return Ok(Some(-1));
+                }
+            }
             return Ok(None);
         }
         // EOF means the remote command has nothing left to say, but libssh2
@@ -541,53 +691,39 @@ impl RuntimeProcess for SshRuntimeProcess {
         // side and in the local Rust path. The stdout/stderr reader threads
         // see this as an ordinary read error or EOF and end on their own —
         // nothing here needs to join them.
-        let mut channel = self.channel.lock().map_err(|_| poisoned())?;
-        let _ = channel.close();
-        let _ = channel.wait_close();
+        //
+        // The session is non-blocking, so `close` / `wait_close` can answer
+        // `WouldBlock`; ignoring that (as this used to) "killed" a channel
+        // that was still open, and the far host kept running. Retry within a
+        // budget, then shut the socket itself: a wedged connection is exactly
+        // when a kill is needed, and a closed TCP connection is what makes
+        // sshd end the remote command.
+        let deadline = Instant::now() + KILL_CLOSE_BUDGET;
+        let closed = retry_until(&self.channel, deadline, |c| c.close())
+            && retry_until(&self.channel, deadline, |c| c.wait_close());
+        if !closed {
+            if let Some(socket) = &self.socket {
+                let _ = socket.shutdown(std::net::Shutdown::Both);
+            }
+        }
+        self.broken.store(true, Ordering::SeqCst);
         Ok(())
     }
 
     fn wait_after_kill(&mut self) {
-        // kill() already called wait_close(); there is no separate OS
-        // process on this side to reap.
+        // kill() already waited for the close (or cut the socket); there is
+        // no separate OS process on this side to reap.
     }
 
     fn write_line(&mut self, line: &str) -> std::io::Result<()> {
-        write_all_yielding(&self.channel, line.as_bytes())?;
-        write_all_yielding(&self.channel, b"\n")?;
-        flush_yielding(&self.channel)
+        self.stdin_handle().write_line(line)
     }
 
     fn shutdown(&mut self) -> std::io::Result<()> {
-        write_all_yielding(&self.channel, SHUTDOWN_LINE.as_bytes())?;
-        flush_yielding(&self.channel)?;
         // send_eof is the channel's actual "no more input is coming" signal
         // — the remote equivalent of dropping a ChildStdin, without tearing
         // down the channel's ability to still be read from or waited on.
-        //
-        // Retried on `WouldBlock` for the same reason as every write above:
-        // one transient window must not turn a clean shutdown into an error.
-        //
-        // The error is converted through `io::Error` before its kind is read:
-        // `ssh2::Error` has no `kind()` of its own, and `would_block` is what
-        // says "the send window is not open yet" rather than "this failed".
-        let deadline = Instant::now() + WRITE_TIMEOUT;
-        loop {
-            let result = {
-                let mut channel = self.channel.lock().map_err(|_| poisoned())?;
-                channel.send_eof().map_err(std::io::Error::from)
-            };
-            match result {
-                Ok(()) => return Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= deadline {
-                        return Err(write_timed_out());
-                    }
-                    thread::sleep(POLL_INTERVAL)
-                }
-                Err(error) => return Err(std::io::Error::new(std::io::ErrorKind::Other, error)),
-            }
-        }
+        self.stdin_handle().shutdown()
     }
 }
 
@@ -606,6 +742,14 @@ pub struct LocalRuntimeProcess {
 impl LocalRuntimeProcess {
     pub fn new(child: std::process::Child, stdin: std::process::ChildStdin) -> Self {
         Self { child, stdin: Some(stdin) }
+    }
+
+    /// A child whose stdin is written by someone else (the workspace host's
+    /// writer thread), so that a write blocked on a full pipe never holds the
+    /// lock `kill` and `try_wait` need. `write_line` / `shutdown` on this
+    /// handle report a closed pipe / do nothing.
+    pub fn without_stdin(child: std::process::Child) -> Self {
+        Self { child, stdin: None }
     }
 }
 

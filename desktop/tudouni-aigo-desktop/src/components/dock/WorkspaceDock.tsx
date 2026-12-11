@@ -107,7 +107,13 @@ export function WorkspaceDock({ layout, capabilities, detached = false }: Worksp
 
   const navigator =
     moduleProps === null ? null : mode === 'git' ? <GitNavigator {...moduleProps} /> : <ExplorerNavigator {...moduleProps} />;
-  const viewer = moduleProps === null ? null : <DockViewer {...moduleProps} mode={mode} />;
+  // Keyed by workspace: the viewer's edit session and the terminal area's
+  // confirmations / rename / pending create hold ids that are only meaningful
+  // in one workspace (every workspace's first terminal is `t1`, and two
+  // workspaces can both have a `README.md`). A remount drops that state; the
+  // terminals themselves live in the manager and are not affected.
+  const viewer =
+    moduleProps === null ? null : <DockViewer key={moduleProps.workspace.workspaceId} {...moduleProps} mode={mode} />;
 
   let upperBody: ReactNode;
   if (upper !== 'ready') {
@@ -159,7 +165,7 @@ export function WorkspaceDock({ layout, capabilities, detached = false }: Worksp
 
   const termBody: ReactNode =
     term === 'ready' && moduleProps !== null ? (
-      <TerminalDock {...moduleProps} />
+      <TerminalDock key={moduleProps.workspace.workspaceId} {...moduleProps} />
     ) : (
       <DockEmpty state={term === 'ready' ? 'not-connected' : term} region="terminal" />
     );

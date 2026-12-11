@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSlidingHighlight } from '@/hooks/useSlidingHighlight';
-import { closeWorkspaceResources, runningTerminalCount } from '@/components/dock/closeWorkspace';
+import {
+  closeWorkspaceResources,
+  refreshedRunningTerminalCount,
+  runningTerminalCount,
+} from '@/components/dock/closeWorkspace';
 import { CloseWorkspaceConfirm, type PendingWorkspaceClose } from '@/components/dock/CloseWorkspaceConfirm';
 import { workspaceIdOf } from '@/workspaceHost';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
@@ -308,9 +312,14 @@ export function WorkspaceSidebar() {
       remove();
       void closeWorkspaceResources(workspaceId);
     };
-    const running = runningTerminalCount(workspaceId);
-    if (running > 0) setPendingClose({ name, running, go });
-    else go();
+    // Fail closed: a count that could not be refreshed still asks if the last
+    // known one was not zero.
+    void refreshedRunningTerminalCount(workspaceId)
+      .catch(() => runningTerminalCount(workspaceId))
+      .then((running) => {
+        if (running > 0) setPendingClose({ name, running, go });
+        else go();
+      });
   }
 
   // ---- remote workspaces (Workspace Manager, Phase 2) ----

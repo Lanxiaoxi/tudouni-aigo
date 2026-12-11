@@ -26,13 +26,20 @@ export function hostTargetOfSession(s: AppStore, key: string | null): WorkspaceT
   const bucket = runtimeOf(s, key);
   if (bucket === null) return null;
   const remoteId = bucket.remoteWorkspaceId;
+  if (remoteId === null) return localHostTarget(bucket.session?.workspace ?? bucket.workspace);
+  return remoteHostTarget(s, remoteId);
+}
 
-  if (remoteId === null) {
-    const root = (bucket.session?.workspace ?? bucket.workspace).trim();
-    if (root === '') return null;
-    return { workspaceId: workspaceIdOf(root, null), root, remoteWorkspaceId: null, connection: null };
-  }
+/** The host target of a local directory, or `null` for an empty path. */
+export function localHostTarget(path: string): WorkspaceTarget | null {
+  const root = path.trim();
+  if (root === '') return null;
+  return { workspaceId: workspaceIdOf(root, null), root, remoteWorkspaceId: null, connection: null };
+}
 
+/** The host target of a saved remote workspace, or `null` when the entry or
+ *  its host no longer exists. */
+export function remoteHostTarget(s: AppStore, remoteId: string): WorkspaceTarget | null {
   const entry = s.remoteWorkspaces.find((item) => item.id === remoteId);
   if (!entry) return null;
   const host = s.sshHosts.find((item) => item.id === entry.hostId);
@@ -50,6 +57,28 @@ export function hostTargetOfSession(s: AppStore, key: string | null): WorkspaceT
       remoteBinary: entry.remoteBinary,
     },
   };
+}
+
+/**
+ * The host target of a workspace known only by its id (a message from the
+ * detached dock window names one). Remote ids are the saved entry's id; a
+ * local id is derived from a path, so it is looked up among the saved
+ * workspaces and the open sessions' directories. `null` when no such
+ * workspace is known in this window.
+ */
+export function hostTargetOfWorkspaceId(s: AppStore, workspaceId: string): WorkspaceTarget | null {
+  if (s.remoteWorkspaces.some((item) => item.id === workspaceId)) return remoteHostTarget(s, workspaceId);
+  const paths = [...s.workspaces];
+  for (const bucket of Object.values(s.sessions)) {
+    if (bucket.remoteWorkspaceId !== null) continue;
+    if (bucket.session?.workspace) paths.push(bucket.session.workspace);
+    paths.push(bucket.workspace);
+  }
+  for (const path of paths) {
+    const target = localHostTarget(path);
+    if (target !== null && target.workspaceId === workspaceId) return target;
+  }
+  return null;
 }
 
 /** The host target of the workspace on screen. */
