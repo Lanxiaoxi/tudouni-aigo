@@ -98,6 +98,16 @@ host 启动后立刻发：
 |---|---|---|
 | `git_status` | – | `GitStatus` |
 | `git_diff` | `path, source:"worktree"\|"index"\|"untracked"` | `{path, source, old_path, diff, binary, truncated}` |
+| `git_stage` | `paths` | `{}`；等价 `git add -A -- <path>…`（修改、新增、删除都暂存；目录含其下全部） |
+| `git_unstage` | `paths` | `{}`；等价 `git reset -q -- <path>…`（unborn 分支同样可用），工作树不动 |
+
+`git_stage`/`git_unstage`：
+
+- `paths` 是非空字符串数组，最多 4000 项，工作区相对路径；`""` 表示工作区本身（即「全部」）。每个路径先过与 `fs_*` 相同的边界检查（`path_escape`），再作为 literal pathspec 经 stdin 交给 git，不受命令行长度限制。
+- 只写索引，**不改工作树**，因此不会丢失任何改动。与 `fs_*` 写操作一样是用户本人的操作，不经过 Agent 权限策略；与文件写请求串行执行。
+- 工作区不是仓库时，按路径最近的、带 `.git` 的祖先（含路径本身是仓库根）定位仓库，分仓库各执行一次；路径不属于任何仓库 → `not_git`。
+- 暂存区里的重命名是两条路径：取消暂存时前端要把 `orig_path` 一并带上，否则另一半会留在暂存区。
+- 完成后不单独回状态：索引变化照常经 watcher 推 `invalidates:["git"]`，前端也会主动重拉 `git_status`。
 
 `GitStatus`：
 

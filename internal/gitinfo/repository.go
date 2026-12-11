@@ -4,7 +4,8 @@
 // It shells out to the `git` binary rather than linking a library, for the same
 // reason `git_snapshot` does: the answers have to match what the person sees
 // when they run git themselves, including their config and their git version's
-// quirks. Everything here is read-only.
+// quirks. Everything here is read-only except Stage and Unstage (stage.go),
+// which write the index and never the working tree.
 //
 // Two rules hold throughout:
 //

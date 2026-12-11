@@ -29,8 +29,10 @@ const (
 	MsgFsRename    = "fs_rename"
 	MsgFsDelete    = "fs_delete"
 
-	MsgGitStatus = "git_status"
-	MsgGitDiff   = "git_diff"
+	MsgGitStatus  = "git_status"
+	MsgGitDiff    = "git_diff"
+	MsgGitStage   = "git_stage"
+	MsgGitUnstage = "git_unstage"
 
 	MsgTermList   = "term_list"
 	MsgTermCreate = "term_create"
@@ -60,7 +62,7 @@ const (
 var RequestNames = []string{
 	MsgFsList, MsgFsStat, MsgFsRead, MsgFsReadBytes, MsgFsSearch,
 	MsgFsWrite, MsgFsCreate, MsgFsRename, MsgFsDelete,
-	MsgGitStatus, MsgGitDiff,
+	MsgGitStatus, MsgGitDiff, MsgGitStage, MsgGitUnstage,
 	MsgTermList, MsgTermCreate, MsgTermAttach, MsgTermDetach,
 	MsgTermInput, MsgTermResize, MsgTermKill, MsgTermClose,
 	MsgShutdown,

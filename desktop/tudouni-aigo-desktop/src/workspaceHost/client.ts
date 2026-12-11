@@ -845,6 +845,17 @@ export class WorkspaceHostClient {
     return this.request('git_diff', { path, source }, options);
   }
 
+  /** `git_stage`: `git add -A` the paths (`''` = everything). Index only. */
+  async gitStage(paths: string[], options?: RequestOptions): Promise<void> {
+    await this.request('git_stage', { paths }, options);
+  }
+
+  /** `git_unstage`: drop the paths' staged changes, working tree untouched. A
+   *  staged rename needs both of its paths. */
+  async gitUnstage(paths: string[], options?: RequestOptions): Promise<void> {
+    await this.request('git_unstage', { paths }, options);
+  }
+
   /** `term_list` → the terminals (running and exited). */
   async termList(options?: RequestOptions): Promise<Term[]> {
     const data = await this.request('term_list', {}, options);

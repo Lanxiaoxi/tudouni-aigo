@@ -37,6 +37,8 @@ export const HOST_REQUEST_NAMES = [
   'fs_delete',
   'git_status',
   'git_diff',
+  'git_stage',
+  'git_unstage',
   'term_list',
   'term_create',
   'term_attach',
@@ -92,6 +94,8 @@ export const HOST_REQUEST_FIELDS = {
   fs_delete: ['path'],
   git_status: [],
   git_diff: ['path', 'source'],
+  git_stage: ['paths'],
+  git_unstage: ['paths'],
   term_list: [],
   term_create: ['cwd', 'cols', 'rows', 'title'],
   term_attach: ['id', 'from_seq'],
@@ -329,6 +333,11 @@ export interface GitDiffParams {
   path: string;
   source: GitDiffSource;
 }
+/** `git_stage` / `git_unstage`: workspace-relative paths, `''` = the whole
+ *  workspace. Index only; the working tree is never touched. */
+export interface GitIndexParams {
+  paths: string[];
+}
 export interface GitDiffData {
   path: string;
   source: GitDiffSource;
@@ -456,6 +465,8 @@ export interface HostRequestMap {
   fs_delete: { params: FsDeleteParams; data: Record<string, never> };
   git_status: { params: Record<string, never>; data: GitStatus };
   git_diff: { params: GitDiffParams; data: GitDiffData };
+  git_stage: { params: GitIndexParams; data: Record<string, never> };
+  git_unstage: { params: GitIndexParams; data: Record<string, never> };
   term_list: { params: Record<string, never>; data: TermListData };
   term_create: { params: TermCreateParams; data: TermCreateData };
   term_attach: { params: TermAttachParams; data: TermAttachWire };

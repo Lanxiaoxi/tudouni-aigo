@@ -3042,6 +3042,13 @@ export const en = {
   'dock.git.behind': '{n} commits behind upstream',
   'dock.git.operation': 'in progress: {name}',
   'dock.git.truncated': 'The list was cut off: more files changed than are shown.',
+  /** Index-only actions on the change list (design 6.1): the working tree is
+   *  never touched, so none of them asks for confirmation. */
+  'dock.git.stage': 'Stage {name}',
+  'dock.git.unstage': 'Unstage {name}',
+  'dock.git.stageAll': 'Stage all',
+  'dock.git.unstageAll': 'Unstage all',
+  'dock.git.indexFailed': 'Could not update the index: {message}',
   'dock.git.diff.label': 'Diff of {name}',
   'dock.git.diff.layout': 'Diff layout',
   'dock.git.diff.unified': 'Unified',

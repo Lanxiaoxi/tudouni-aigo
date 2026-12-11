@@ -385,7 +385,8 @@ func (h *Host) handleLine(line string) bool {
 	case MsgShutdown:
 		return true
 	case MsgFsList, MsgFsStat, MsgFsRead, MsgFsReadBytes, MsgFsSearch,
-		MsgFsWrite, MsgFsCreate, MsgFsRename, MsgFsDelete, MsgGitStatus, MsgGitDiff:
+		MsgFsWrite, MsgFsCreate, MsgFsRename, MsgFsDelete,
+		MsgGitStatus, MsgGitDiff, MsgGitStage, MsgGitUnstage:
 		h.async(req, func() (any, *wireError) { return h.handleSlow(t, msg) })
 	case MsgTermList, MsgTermCreate, MsgTermAttach, MsgTermDetach, MsgTermInput, MsgTermResize:
 		// Inline: these are quick, and keeping them on the read loop is what keeps
@@ -405,7 +406,7 @@ func (h *Host) handleLine(line string) bool {
 
 func (h *Host) handleSlow(t string, msg map[string]any) (any, *wireError) {
 	switch t {
-	case MsgGitStatus, MsgGitDiff:
+	case MsgGitStatus, MsgGitDiff, MsgGitStage, MsgGitUnstage:
 		return h.handleGit(t, msg)
 	}
 	return h.files.handle(h.reqCtx, t, msg)

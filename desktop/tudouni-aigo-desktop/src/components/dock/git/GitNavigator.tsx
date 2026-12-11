@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowRight, GitBranch, RefreshCw } from 'lucide-react';
+import { ArrowRight, GitBranch, Minus, Plus, RefreshCw } from 'lucide-react';
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import { Badge, EmptyState, Tip } from '@/components/ui/kit';
@@ -18,7 +18,7 @@ import {
 } from '@/state/workspaceDock/gitModel';
 import type { GitRepoState } from '@/workspaceHost/protocol';
 import type { DockModuleProps } from '../modules';
-import { useDataState, useGitCalibration, useGitWhenStale, useWorkspaceCache } from '../data';
+import { useDataState, useGitCalibration, useGitWhenStale, useHostClient, useWorkspaceCache } from '../data';
 import { usePersistedPref } from '../dockPrefs';
 import { gitLetterLabel } from './letters';
 
@@ -37,9 +37,30 @@ const GROUP_FILTER_LABEL = {
   untracked: 'dock.git.filter.untracked',
 } as const satisfies Record<GitFilter, string>;
 
+/** Which index action a row (or a group header) offers: staged rows unstage,
+ *  unstaged rows stage. Conflicts offer neither: `git add` on a conflict marks
+ *  it resolved, which is a decision this button should not make by accident. */
+function actionOf(group: GitGroupName): 'stage' | 'unstage' | null {
+  return group === 'staged' ? 'unstage' : group === 'unstaged' ? 'stage' : null;
+}
+
+/** The paths an index action on these rows must name. A staged rename is two
+ *  paths in the index, so unstaging it takes the old name along; an old name
+ *  outside the workspace (`../x`) cannot be named and is left to git. */
+function indexPaths(rows: readonly GitRowItem[], action: 'stage' | 'unstage'): string[] {
+  const out = new Set<string>();
+  for (const r of rows) {
+    out.add(r.path);
+    if (action === 'unstage' && r.origPath !== '' && !r.origPath.startsWith('../')) out.add(r.origPath);
+  }
+  return [...out];
+}
+
 /**
  * The Git page's left half: the header and the grouped change list
- * (docs/design/workspace-dock.md 6.2). Read-only; a row selects the diff to show.
+ * (docs/design/workspace-dock.md 6.2). A row selects the diff to show; its
+ * +/− button (or `S` on the focused row) stages or unstages it, and each group
+ * header can do the same for the whole group. Index only, never the work tree.
  */
 export function GitNav({ workspace, columns }: DockModuleProps) {
   const t = useT();
@@ -51,6 +72,15 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
   const setDockPane = useApp((s) => s.setDockPane);
   const [focused, setFocused] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const client = useHostClient(id);
+  // One index write at a time: two in flight would race for index.lock on the
+  // host's side anyway, and a second click is almost always a double click.
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // A host from before `git_stage` answers `unsupported`, which lands in the
+  // error banner; no capability flag gates this because the host protocol
+  // number did not change for an added request.
+  const canWrite = client !== undefined;
   // Tracked / untracked filter on the change list. Persisted like the diff
   // layout: it is how this person likes to read, not where they were. Only the
   // unstaged group mixes the two kinds, so `applyGitFilter` leaves staged and
@@ -90,6 +120,28 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
     if (columns === 'single') setDockPane('viewer');
   }
 
+  async function runIndex(action: 'stage' | 'unstage', paths: string[]) {
+    if (!client || busy || paths.length === 0) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      if (action === 'stage') await client.gitStage(paths);
+      else await client.gitUnstage(paths);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+      // The watcher reports the index change too; asking now keeps the row from
+      // sitting in the old group until that event lands.
+      void cache?.ensureGit(true);
+    }
+  }
+
+  function toggleRow(row: GitRowItem) {
+    const action = actionOf(row.group);
+    if (action !== null) void runIndex(action, indexPaths([row], action));
+  }
+
   function focusRow(key: string) {
     setFocused(key);
     for (const el of listRef.current?.querySelectorAll<HTMLElement>('[data-git-key]') ?? []) {
@@ -118,6 +170,9 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
     } else if ((e.key === 'Enter' || e.key === ' ') && at >= 0) {
       e.preventDefault();
       select(flat[at]!);
+    } else if ((e.key === 's' || e.key === 'S') && !e.shiftKey && at >= 0 && canWrite) {
+      e.preventDefault();
+      toggleRow(flat[at]!);
     }
   }
 
@@ -182,16 +237,36 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
     GIT_GROUP_ORDER.map((group) => {
       const rows = groups[group];
       if (rows.length === 0) return null;
+      const action = canWrite ? actionOf(group) : null;
+      const groupLabel = action === 'stage' ? t('dock.git.stageAll') : t('dock.git.unstageAll');
       return (
         <div key={group} role="group" aria-label={t(GROUP_LABEL[group])} className="dock-git-group">
-          <div className="dock-git-group-title" aria-hidden="true">
-            {t(GROUP_LABEL[group])}
-            <span className="dock-git-count">{rows.length}</span>
+          <div className="dock-git-group-title">
+            <span aria-hidden="true">{t(GROUP_LABEL[group])}</span>
+            <span className="dock-git-count" aria-hidden="true">
+              {rows.length}
+            </span>
+            {action !== null ? (
+              <Tip label={groupLabel}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon btn-compact dock-git-group-action"
+                  aria-label={groupLabel}
+                  disabled={busy}
+                  onClick={() => void runIndex(action, indexPaths(rows, action))}
+                >
+                  {action === 'stage' ? <Plus size={13} /> : <Minus size={13} />}
+                </button>
+              </Tip>
+            ) : null}
           </div>
           {rows.map((row) => {
             const slash = row.path.lastIndexOf('/');
             const dir = slash < 0 ? '' : row.path.slice(0, slash);
             const base = row.path.slice(slash + 1);
+            const rowAction = canWrite ? actionOf(row.group) : null;
+            const rowLabel =
+              rowAction === 'stage' ? t('dock.git.stage', { name: base }) : t('dock.git.unstage', { name: base });
             return (
               <div
                 key={row.key}
@@ -223,6 +298,24 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
                     {dir !== '' ? <span className="dock-tree-parent">{dir}</span> : null}
                   </>
                 )}
+                {rowAction !== null ? (
+                  <button
+                    type="button"
+                    // Out of the tab order: the listbox owns focus, and `S` on
+                    // the focused row is the keyboard path to the same action.
+                    tabIndex={-1}
+                    className="btn btn-ghost btn-icon btn-compact dock-git-row-action"
+                    title={rowLabel}
+                    aria-label={rowLabel}
+                    disabled={busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleRow(row);
+                    }}
+                  >
+                    {rowAction === 'stage' ? <Plus size={13} /> : <Minus size={13} />}
+                  </button>
+                ) : null}
               </div>
             );
           })}
@@ -252,6 +345,11 @@ export function GitNav({ workspace, columns }: DockModuleProps) {
       {error !== null ? (
         <div className="dock-view-banner is-error" role="alert">
           {t('dock.git.error.stale', { message: error })}
+        </div>
+      ) : null}
+      {actionError !== null ? (
+        <div className="dock-view-banner is-error" role="alert">
+          {t('dock.git.indexFailed', { message: actionError })}
         </div>
       ) : null}
       {truncated ? (

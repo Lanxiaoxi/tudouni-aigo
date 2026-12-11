@@ -415,6 +415,24 @@
   font-weight: 400;
 }
 
+/* Stage/unstage: the group's button sits at the title's right edge; a row's
+   only shows on hover, focus or selection so the list stays quiet. */
+.dock-git-group-action {
+  margin-left: auto;
+}
+
+.dock-git-row-action {
+  flex: none;
+  margin-left: auto;
+  visibility: hidden;
+}
+
+.dock-git-row:hover .dock-git-row-action,
+.dock-git-row:focus-within .dock-git-row-action,
+.dock-git-row.is-selected .dock-git-row-action {
+  visibility: visible;
+}
+
 .dock-git-rename {
   display: inline-flex;
   align-items: center;
