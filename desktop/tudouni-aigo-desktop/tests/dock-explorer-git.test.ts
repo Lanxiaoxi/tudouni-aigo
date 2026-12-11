@@ -31,6 +31,7 @@ import {
   statusEntries,
 } from '@/state/workspaceDock/gitModel';
 import { parseUnifiedDiff, splitAvailable, splitRows } from '@/state/workspaceDock/diffParse';
+import { highlightDiff, splitHighlightedLines } from '@/components/dock/explorer/highlight';
 import {
   appendRead,
   countShownLines,
@@ -600,6 +601,34 @@ test('empty and truncated input do not throw and keep what parsed', () => {
   const cut = parseUnifiedDiff('--- a/f\n+++ b/f\n@@ -1,5 +1,5 @@\n a\n-b\n+c\n d');
   assert.equal(cut.hunks.length, 1);
   assert.equal(cut.hunks[0]!.lines.length, 4);
+});
+
+test('highlighted output is cut into lines, spans crossing a break copied onto each', () => {
+  const lines = splitHighlightedLines([
+    { type: 'text', value: 'a ' },
+    { type: 'element', tagName: 'span', properties: { className: ['hljs-comment'] }, children: [{ type: 'text', value: '/* x\ny */' }] },
+    { type: 'text', value: '\n\nz' },
+  ]);
+  assert.deepEqual(lines, [
+    [{ text: 'a ', classes: [] }, { text: '/* x', classes: ['hljs-comment'] }],
+    [{ text: 'y */', classes: ['hljs-comment'] }],
+    [],
+    [{ text: 'z', classes: [] }],
+  ]);
+});
+
+test('a diff is coloured per side, so a comment opened in context colours the added line', async () => {
+  const parsed = parseUnifiedDiff(
+    ['--- a/x.js', '+++ b/x.js', '@@ -1,4 +1,4 @@', ' /* start', '-old line', '+new line', ' end */', ' let n = 1;', ''].join('\n'),
+  );
+  const hl = await highlightDiff(parsed.hunks, 'javascript');
+  assert.ok(hl !== null);
+  const lines = parsed.hunks[0]!.lines;
+  const classesOf = (text: string) => hl.get(lines.find((l) => l.text === text)!)!.flatMap((s) => s.classes);
+  assert.ok(classesOf('new line').includes('hljs-comment'), 'added line inside a comment');
+  assert.ok(classesOf('old line').includes('hljs-comment'), 'removed line inside a comment');
+  assert.ok(classesOf('let n = 1;').includes('hljs-keyword'));
+  assert.equal(hl.size, lines.length, 'every line has its colours');
 });
 
 test('CRLF diffs parse the same and keep their text clean', () => {

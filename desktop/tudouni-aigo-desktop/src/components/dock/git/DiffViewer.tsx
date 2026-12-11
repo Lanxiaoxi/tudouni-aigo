@@ -11,7 +11,10 @@ import {
   splitRows,
   type DiffHunk,
   type DiffLine,
+  type ParsedDiff,
 } from '@/state/workspaceDock/diffParse';
+import { languageOfPath } from '@/state/workspaceDock/previewModel';
+import { highlightDiff, renderSegments, type HlSegment } from '../explorer/highlight';
 import type { GitDiffData } from '@/workspaceHost';
 import type { DockModuleProps } from '../modules';
 import { useHostClient, useWorkspaceCache } from '../data';
@@ -115,6 +118,26 @@ export function GitDiffViewer({ workspace, columns }: DockModuleProps) {
   }, [cache, load]);
 
   const parsed = useMemo(() => (data === null ? null : parseUnifiedDiff(data.diff)), [data]);
+  const language = path === null ? null : languageOfPath(path);
+
+  // Colours arrive after the plain text, keyed by the parse they belong to, so
+  // a reload never paints an old diff's colours onto new lines.
+  const [colours, setColours] = useState<{ of: ParsedDiff; map: Colours } | null>(null);
+  useEffect(() => {
+    if (parsed === null || language === null || parsed.hunks.length === 0) {
+      setColours(null);
+      return;
+    }
+    let live = true;
+    void highlightDiff(parsed.hunks, language).then((map) => {
+      if (live) setColours(map === null ? null : { of: parsed, map });
+    });
+    return () => {
+      live = false;
+    };
+  }, [parsed, language]);
+  const hl = colours !== null && colours.of === parsed ? colours.map : null;
+
   const canSplit = splitAvailable(width);
   const layout: Layout = canSplit && pref === 'split' ? 'split' : 'unified';
 
@@ -245,7 +268,7 @@ export function GitDiffViewer({ workspace, columns }: DockModuleProps) {
         ) : (
           <div className={`dock-diff is-${layout}`} role="table" aria-label={t('dock.git.diff.label', { name })}>
             {parsed.hunks.map((hunk, i) =>
-              layout === 'split' ? <SplitHunk key={i} hunk={hunk} /> : <UnifiedHunk key={i} hunk={hunk} />,
+              layout === 'split' ? <SplitHunk key={i} hunk={hunk} hl={hl} /> : <UnifiedHunk key={i} hunk={hunk} hl={hl} />,
             )}
           </div>
         )}
@@ -261,7 +284,15 @@ function Marker() {
   return <div className="dock-diff-nonl">{t('dock.git.diff.noNewline')}</div>;
 }
 
-function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
+type Colours = Map<DiffLine, HlSegment[]>;
+
+/** A line's text, coloured when its colours are in. */
+function LineText({ line, hl }: { line: DiffLine; hl: Colours | null }) {
+  const segments = hl?.get(line);
+  return <>{segments === undefined ? line.text : renderSegments(segments)}</>;
+}
+
+function UnifiedHunk({ hunk, hl }: { hunk: DiffHunk; hl: Colours | null }) {
   return (
     <div className="dock-diff-hunk" role="rowgroup">
       <div className="dock-diff-hunkhead" role="row">
@@ -280,7 +311,7 @@ function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
               {SIGN[line.kind]}
             </span>
             <span className="dock-diff-text" role="cell">
-              {line.text}
+              <LineText line={line} hl={hl} />
             </span>
           </div>
           {line.noNewline ? <Marker /> : null}
@@ -290,7 +321,7 @@ function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
   );
 }
 
-function Cell({ line, side }: { line: DiffLine | null; side: 'left' | 'right' }) {
+function Cell({ line, side, hl }: { line: DiffLine | null; side: 'left' | 'right'; hl: Colours | null }) {
   if (line === null) return <div className="dock-diff-cell is-empty" aria-hidden="true" />;
   const no = side === 'left' ? line.oldNo : line.newNo;
   return (
@@ -301,12 +332,14 @@ function Cell({ line, side }: { line: DiffLine | null; side: 'left' | 'right' })
       <span className="dock-diff-sign" aria-hidden="true">
         {SIGN[line.kind]}
       </span>
-      <span className="dock-diff-text">{line.text}</span>
+      <span className="dock-diff-text">
+        <LineText line={line} hl={hl} />
+      </span>
     </div>
   );
 }
 
-function SplitHunk({ hunk }: { hunk: DiffHunk }) {
+function SplitHunk({ hunk, hl }: { hunk: DiffHunk; hl: Colours | null }) {
   const rows = useMemo(() => splitRows(hunk.lines), [hunk]);
   return (
     <div className="dock-diff-hunk" role="rowgroup">
@@ -315,8 +348,8 @@ function SplitHunk({ hunk }: { hunk: DiffHunk }) {
       </div>
       {rows.map((row, i) => (
         <div key={i} className="dock-diff-split" role="row">
-          <Cell line={row.left} side="left" />
-          <Cell line={row.right} side="right" />
+          <Cell line={row.left} side="left" hl={hl} />
+          <Cell line={row.right} side="right" hl={hl} />
         </div>
       ))}
     </div>

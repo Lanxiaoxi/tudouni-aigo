@@ -781,8 +781,19 @@
 }
 
 /* ---------------- diff ---------------- */
+/* The diff sits on the code background in both themes, like the file preview:
+   the syntax colours (`.hljs-*`, One Dark) are made for a dark ground. So every
+   colour in here is the terminal's, and the add/remove tints are mixed from the
+   status hues rather than taken from `--*-subtle`, which is opaque and pale in
+   the light theme and would wash the text out. */
 .dock-diff {
+  --diff-add-bg: color-mix(in srgb, var(--term-ansi-2) 16%, transparent);
+  --diff-del-bg: color-mix(in srgb, var(--term-ansi-1) 16%, transparent);
+  --diff-line: color-mix(in srgb, var(--terminal-fg) 12%, var(--terminal-bg));
   min-width: min-content;
+  min-height: 100%;
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
   font-family: var(--font-mono);
   font-size: var(--text-code);
   line-height: 1.5;
@@ -797,8 +808,8 @@
   position: sticky;
   top: 0;
   padding: 2px var(--space-3);
-  background: var(--bg-muted);
-  color: var(--fg-muted);
+  background: var(--diff-line);
+  color: var(--code-comment);
   font-size: var(--text-caption);
   white-space: pre;
 }
@@ -815,7 +826,7 @@
   width: 44px;
   padding-right: var(--space-2);
   text-align: right;
-  color: var(--fg-faint);
+  color: var(--code-comment);
   user-select: none;
 }
 
@@ -823,7 +834,7 @@
   flex: none;
   width: 14px;
   text-align: center;
-  color: var(--fg-muted);
+  color: var(--code-comment);
   user-select: none;
 }
 
@@ -834,22 +845,22 @@
 
 .dock-diff-row.is-add,
 .dock-diff-cell.is-add {
-  background: var(--success-subtle);
+  background: var(--diff-add-bg);
 }
 
 .dock-diff-row.is-add .dock-diff-sign,
 .dock-diff-cell.is-add .dock-diff-sign {
-  color: var(--success-text);
+  color: var(--term-ansi-2);
 }
 
 .dock-diff-row.is-del,
 .dock-diff-cell.is-del {
-  background: var(--destructive-subtle);
+  background: var(--diff-del-bg);
 }
 
 .dock-diff-row.is-del .dock-diff-sign,
 .dock-diff-cell.is-del .dock-diff-sign {
-  color: var(--destructive-text);
+  color: var(--term-ansi-1);
 }
 
 .dock-diff-split {
@@ -884,16 +895,16 @@
 }
 
 .dock-diff-split > .dock-diff-cell + .dock-diff-cell {
-  border-left: 1px solid var(--lb-line);
+  border-left: 1px solid var(--diff-line);
 }
 
 .dock-diff-cell.is-empty {
-  background: var(--bg-muted);
+  background: color-mix(in srgb, var(--terminal-fg) 5%, var(--terminal-bg));
 }
 
 .dock-diff-nonl {
   padding-left: 62px;
-  color: var(--fg-faint);
+  color: var(--code-comment);
   font-size: var(--text-caption);
   font-style: italic;
 }

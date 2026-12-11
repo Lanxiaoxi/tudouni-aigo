@@ -25,7 +25,7 @@ function loadPlugin(): Promise<Plugin | null> {
   return pluginPromise;
 }
 
-interface LooseNode {
+export interface LooseNode {
   type: string;
   tagName?: string;
   value?: string;
@@ -49,6 +49,112 @@ function toReact(node: LooseNode, key: number): ReactNode {
 /** The highlighted children of the code, or `null` when it could not be done
  *  (the caller keeps showing plain text). */
 export async function highlightToReact(code: string, language: string): Promise<ReactNode[] | null> {
+  const nodes = await highlightTree(code, language);
+  return nodes === null ? null : nodes.map((child, i) => toReact(child, i));
+}
+
+/* ---------------- line by line (the diff) ---------------- */
+
+/** A run of highlighted text, with the class names of every span around it,
+ *  outermost first (`.hljs-meta .hljs-keyword` needs the nesting kept). */
+export interface HlSegment {
+  text: string;
+  classes: readonly string[];
+}
+
+function classNameOf(node: LooseNode): string {
+  return Array.isArray(node.properties?.className)
+    ? (node.properties.className as unknown[]).map(String).join(' ')
+    : '';
+}
+
+/**
+ * Cut highlighted output into lines. A span may cross a line break (a block
+ * comment, a template string); each line gets its own copy of the spans it is
+ * inside, so a line can be drawn on its own row and still be coloured right.
+ */
+export function splitHighlightedLines(nodes: readonly LooseNode[]): HlSegment[][] {
+  const lines: HlSegment[][] = [[]];
+  const walk = (node: LooseNode, stack: readonly string[]) => {
+    if (node.type === 'text') {
+      const parts = (node.value ?? '').split('\n');
+      parts.forEach((part, i) => {
+        if (i > 0) lines.push([]);
+        if (part !== '') lines[lines.length - 1]!.push({ text: part, classes: stack });
+      });
+      return;
+    }
+    if (node.type !== 'element') return;
+    const cls = classNameOf(node);
+    const next = cls === '' ? stack : [...stack, cls];
+    for (const child of node.children ?? []) walk(child, next);
+  };
+  for (const node of nodes) walk(node, []);
+  return lines;
+}
+
+/** One line's segments as React nodes. */
+export function renderSegments(segments: readonly HlSegment[]): ReactNode[] {
+  return segments.map((seg, i) =>
+    seg.classes.reduceRight<ReactNode>(
+      (inner, cls, depth) => createElement('span', depth === 0 ? { key: i, className: cls } : { className: cls }, inner),
+      seg.classes.length === 0 ? createElement('span', { key: i }, seg.text) : seg.text,
+    ),
+  );
+}
+
+/** `lines` highlighted as one text, given back line by line; `null` when it
+ *  could not be done. */
+export async function highlightLines(lines: readonly string[], language: string): Promise<HlSegment[][] | null> {
+  const nodes = await highlightTree(lines.join('\n'), language);
+  if (nodes === null) return null;
+  const out = splitHighlightedLines(nodes);
+  // Anything but one row per input line means the cut went wrong: plain text
+  // is better than colours shifted onto the wrong rows.
+  return out.length === lines.length ? out : null;
+}
+
+/** The lines a diff side is made of. Duck-typed on purpose: this module stays
+ *  free of the diff parser. */
+interface SideLine {
+  kind: 'context' | 'add' | 'del';
+  text: string;
+}
+
+/**
+ * Colour a diff. Each hunk is highlighted as its two versions — the old one
+ * (context and removed lines) and the new one (context and added lines) —
+ * because a line on its own loses what it is inside of: the second line of a
+ * block comment would be coloured as code. A context line takes the new side's
+ * colours. A hunk starts mid-file, so a construct opened above it is not seen.
+ *
+ * `null` when the diff is too large or highlighting is not available.
+ */
+export async function highlightDiff<L extends SideLine>(
+  hunks: readonly { lines: readonly L[] }[],
+  language: string,
+): Promise<Map<L, HlSegment[]> | null> {
+  let size = 0;
+  for (const hunk of hunks) for (const line of hunk.lines) size += line.text.length + 1;
+  if (size > HIGHLIGHT_MAX_CHARS) return null;
+  const out = new Map<L, HlSegment[]>();
+  for (const hunk of hunks) {
+    const oldSide = hunk.lines.filter((l) => l.kind !== 'add');
+    const newSide = hunk.lines.filter((l) => l.kind !== 'del');
+    const [oldHl, newHl] = await Promise.all([
+      highlightLines(oldSide.map((l) => l.text), language),
+      highlightLines(newSide.map((l) => l.text), language),
+    ]);
+    if (oldHl === null || newHl === null) return null;
+    oldSide.forEach((l, i) => {
+      if (l.kind === 'del') out.set(l, oldHl[i]!);
+    });
+    newSide.forEach((l, i) => out.set(l, newHl[i]!));
+  }
+  return out;
+}
+
+async function highlightTree(code: string, language: string): Promise<LooseNode[] | null> {
   const plugin = await loadPlugin();
   if (plugin === null) return null;
   try {
@@ -64,7 +170,7 @@ export async function highlightToReact(code: string, language: string): Promise<
     } as unknown as Tree;
     const run = plugin() as unknown as (tree: Tree, file: { message: () => void }) => void;
     run(tree, { message: () => undefined });
-    return (codeEl.children ?? []).map((child, i) => toReact(child, i));
+    return codeEl.children ?? [];
   } catch {
     return null;
   }
