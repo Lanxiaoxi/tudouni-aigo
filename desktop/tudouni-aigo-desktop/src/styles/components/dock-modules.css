@@ -698,8 +698,8 @@
 .dock-code {
   display: flex;
   min-width: min-content;
-  background: var(--terminal-bg);
-  color: var(--terminal-fg);
+  background: var(--code-bg);
+  color: var(--code-fg);
   font-family: var(--font-mono);
   font-size: var(--text-code);
   line-height: 1.55;
@@ -717,7 +717,7 @@
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   text-align: right;
   color: var(--code-comment);
-  background: var(--terminal-bg);
+  background: var(--code-bg);
   user-select: none;
 }
 
@@ -739,7 +739,7 @@
 .dock-editor-wrap {
   display: flex;
   overflow: hidden;
-  background: var(--terminal-bg);
+  background: var(--code-bg);
 }
 
 .dock-editor {
@@ -781,19 +781,18 @@
 }
 
 /* ---------------- diff ---------------- */
-/* The diff sits on the code background in both themes, like the file preview:
-   the syntax colours (`.hljs-*`, One Dark) are made for a dark ground. So every
-   colour in here is the terminal's, and the add/remove tints are mixed from the
-   status hues rather than taken from `--*-subtle`, which is opaque and pale in
-   the light theme and would wash the text out. */
+/* The diff is a code surface like the file preview: every colour here is a
+   `--code-*` token, so it follows the theme with the syntax colours on it. The
+   add/remove tints are the code set's own (`tokens.css` checks the syntax
+   colours against them), not `--*-subtle`. */
 .dock-diff {
-  --diff-add-bg: color-mix(in srgb, var(--term-ansi-2) 16%, transparent);
-  --diff-del-bg: color-mix(in srgb, var(--term-ansi-1) 16%, transparent);
-  --diff-line: color-mix(in srgb, var(--terminal-fg) 12%, var(--terminal-bg));
+  --diff-add-bg: var(--code-add-bg);
+  --diff-del-bg: var(--code-del-bg);
+  --diff-line: var(--code-line);
   min-width: min-content;
   min-height: 100%;
-  background: var(--terminal-bg);
-  color: var(--terminal-fg);
+  background: var(--code-bg);
+  color: var(--code-fg);
   font-family: var(--font-mono);
   font-size: var(--text-code);
   line-height: 1.5;
@@ -850,7 +849,7 @@
 
 .dock-diff-row.is-add .dock-diff-sign,
 .dock-diff-cell.is-add .dock-diff-sign {
-  color: var(--term-ansi-2);
+  color: var(--code-add-fg);
 }
 
 .dock-diff-row.is-del,
@@ -860,7 +859,7 @@
 
 .dock-diff-row.is-del .dock-diff-sign,
 .dock-diff-cell.is-del .dock-diff-sign {
-  color: var(--term-ansi-1);
+  color: var(--code-del-fg);
 }
 
 .dock-diff-split {
@@ -899,7 +898,7 @@
 }
 
 .dock-diff-cell.is-empty {
-  background: color-mix(in srgb, var(--terminal-fg) 5%, var(--terminal-bg));
+  background: var(--code-empty);
 }
 
 .dock-diff-nonl {

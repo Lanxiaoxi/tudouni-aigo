@@ -472,7 +472,7 @@
 /* 代码块底：`<pre>` 只负责底与圆角，顶栏由 `.md-codeblock`（Markdown.tsx）
    画在上面。 */
 .md pre {
-  background: var(--terminal-bg);
+  background: var(--code-bg);
   border-radius: var(--radius-md);
   padding: 10px 12px;
   overflow-x: auto;
@@ -484,7 +484,7 @@
 .md pre code {
   background: none;
   padding: 0;
-  color: var(--terminal-fg);
+  color: var(--code-fg);
 }
 
 /* Fenced blocks are wrapped in `.md-codeblock` (`Markdown.tsx`): a language
@@ -493,7 +493,7 @@
    float over the code.
 
    The bar is *inside* the rounded block rather than above it: same
-   `--terminal-bg`, one hairline between them, and the code keeps the full
+   `--code-bg`, one hairline between them, and the code keeps the full
    `padding-top` it would have had on its own. A bar in a different shade read as
    a second card stacked on the first. */
 .md-codeblock {
@@ -507,7 +507,7 @@
   justify-content: space-between;
   height: 30px;
   padding: 0 var(--space-2);
-  border-bottom: 1px solid var(--term-line);
+  border-bottom: 1px solid var(--code-line);
   color: var(--fg-faint);
 }
 
@@ -530,8 +530,8 @@
 }
 
 .md-copy-btn:hover:not(:disabled) {
-  background: var(--term-hover);
-  color: var(--terminal-fg);
+  background: var(--code-hover);
+  color: var(--code-fg);
 }
 
 /* A fenced block with no language tag gets no bar: an empty strip with a copy
@@ -555,13 +555,12 @@
   color: var(--success-text);
 }
 
-/* Syntax highlighting (rehype-highlight, `Markdown.tsx`). One Dark hues —
-   the same family the terminal ANSI palette above already uses, so a
-   highlighted block reads like code in the terminal. Code blocks keep their
-   dark `--terminal-bg` in *both* themes (that is the established pairing, see
-   `tokens.css`), so one set of colours serves both. Each selector lands in
-   exactly one group; unknown languages fall back to `--terminal-fg` via the
-   rule above. */
+/* Syntax highlighting (rehype-highlight, `Markdown.tsx`), shared by the
+   transcript's code blocks and the Dock's preview and diff. The `--code-*`
+   colours follow the theme (One Dark / One Light, `tokens.css`), so a block
+   matches the window it is in; only the terminal stays dark. Each selector
+   lands in exactly one group; unknown languages fall back to `--code-fg` via
+   the rule above. */
 .md pre code.hljs {
   padding: 0;
   background: none;
@@ -578,7 +577,7 @@
 .hljs-template-tag,
 .hljs-doctag,
 .hljs-directive {
-  color: var(--term-ansi-5);
+  color: var(--code-keyword);
 }
 
 .hljs-literal,
@@ -589,7 +588,7 @@
 .hljs-type,
 .hljs-deletion,
 .hljs-subst {
-  color: var(--term-ansi-1);
+  color: var(--code-literal);
 }
 
 .hljs-attr,
@@ -601,7 +600,7 @@
 .hljs-title.class_,
 .hljs-built_in,
 .hljs-meta .hljs-keyword {
-  color: var(--term-ansi-3);
+  color: var(--code-attr);
 }
 
 .hljs-string,
@@ -610,7 +609,7 @@
 .hljs-bullet,
 .hljs-addition,
 .hljs-selector-pseudo {
-  color: var(--term-ansi-2);
+  color: var(--code-string);
 }
 
 .hljs-number,
@@ -620,7 +619,7 @@
 }
 
 .hljs-title.function_ {
-  color: var(--term-ansi-4);
+  color: var(--code-function);
 }
 
 .hljs-emphasis {

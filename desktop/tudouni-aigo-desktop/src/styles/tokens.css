@@ -317,8 +317,8 @@
   --ring:          rgba(52, 211, 153, 0.50);
   --focus-ring:    0 0 0 2px var(--bg), 0 0 0 4px var(--ring);
 
-  --terminal-bg:   #0B0E13;  /* 终端 / 代码块专用更深底 */
-  --terminal-fg:   #e4e9f0;  /* 终端 / 代码块前景，与底成对 */
+  --terminal-bg:   #0B0E13;  /* 终端专用更深底（代码面用 --code-bg，随主题） */
+  --terminal-fg:   #e4e9f0;  /* 终端前景，与底成对 */
   /* ---------- 终端 ANSI 16 色（SGR 30–37 / 90–97 / 40–47 / 100–107） ----------
      终端里跑的程序（`ls --color`、npm、git、PSReadLine）发的是**调色板索引**，
      不是颜色本身，索引到颜色的对应关系由前端决定——这就是这组变量的作用。
@@ -370,7 +370,8 @@
 
   /* ---------- 固定深色层（不随主题翻转） ----------
    * Everything below is painted on a surface that is dark in both themes: the
-   * terminal, a code block, the image lightbox. Keeping these here rather than
+   * terminal, the image lightbox. (Code blocks used to be one; they follow the
+   * theme now and take `--code-*`.) Keeping these here rather than
    * in the two theme blocks is the statement that they are not theme colours —
    * a light-theme override would make a code block's chrome disagree with its
    * own background. `--fg-on-solid` is the same idea for white text on a
@@ -388,10 +389,32 @@
   /* The medium-risk call border: one step lighter than `--warning-border`, and
      deliberately fixed rather than following the theme's amber. */
   --warning-border-soft: rgba(245, 158, 11, 0.4);
-  /* Two syntax colours with no ANSI counterpart; the rest of the highlight
-     theme reuses `--term-*` so code and terminal never drift apart. */
+  /* ---------- 代码面（预览 / 编辑器 / diff / 对话代码块） ----------
+     Code follows the theme; the terminal does not. A terminal shows colours
+     chosen by the programs in it, most of which assume a dark ground, so it
+     stays dark in both themes (`--terminal-*` / `--term-*` above). Code is
+     coloured by us, so it can match the window: dark here is One Dark (the
+     terminal's own hues), the light block below has a One Light set. */
+  --code-bg: #0B0E13;
+  --code-fg: #e4e9f0;
   --code-comment: #6B7484;
   --code-number: #D19A66;
+  --code-keyword: #C678DD;
+  --code-literal: #E06C75;
+  --code-attr: #E5C07B;
+  --code-string: #98C379;
+  --code-function: #61AFEF;
+  --code-line: rgba(255, 255, 255, 0.07);
+  --code-hover: rgba(255, 255, 255, 0.08);
+  --code-active-line: rgba(255, 255, 255, 0.04);
+  --code-active-gutter: rgba(255, 255, 255, 0.06);
+  --code-selection: rgba(120, 160, 255, 0.28);
+  --code-match: rgba(255, 255, 255, 0.10);
+  --code-add-bg: rgba(152, 195, 121, 0.16);
+  --code-del-bg: rgba(224, 108, 117, 0.16);
+  --code-add-fg: #98C379;
+  --code-del-fg: #E06C75;
+  --code-empty: #131720;
 }
 
 /* ============================================================
@@ -520,10 +543,34 @@
   --ring:          rgba(5, 150, 105, 0.45);
   --focus-ring:    0 0 0 2px var(--bg), 0 0 0 4px var(--ring);
 
-  --terminal-bg:   #0F172A;  /* 终端 / 代码块保持深色（约定俗成） */
+  --terminal-bg:   #0F172A;  /* 终端保持深色（约定俗成）；代码面跟随主题，见下方 --code-* */
   /* The light theme keeps the terminal dark, so its foreground does **not**
      follow the theme's `--fg` — it is paired with `--terminal-bg` above. */
   --terminal-fg:   #e2e8f0;
+
+  /* Code surfaces, One Light. Every syntax colour holds 4.5:1 or better on
+     `--code-bg` and on both diff tints (the lowest, `--code-number` on
+     `--code-del-bg`, is 4.9:1). */
+  --code-bg: #F6F8F4;
+  --code-fg: #1A1D21;
+  --code-comment: #5A626C;
+  --code-number: #845A00;
+  --code-keyword: #9A1F98;
+  --code-literal: #A82219;
+  --code-attr: #7A4F00;
+  --code-string: #246B29;
+  --code-function: #2456C7;
+  --code-line: #E1E6DE;
+  --code-hover: rgba(26, 29, 33, 0.06);
+  --code-active-line: #EBEDE9;
+  --code-active-gutter: #E4E7E2;
+  --code-selection: rgba(36, 86, 199, 0.18);
+  --code-match: rgba(26, 29, 33, 0.08);
+  --code-add-bg: #DCEBDE;
+  --code-del-bg: #F1E3E0;
+  --code-add-fg: #246B29;
+  --code-del-fg: #A82219;
+  --code-empty: #EEF1EC;
   --scrollbar-thumb: #C7D1C4;
   --scrollbar-thumb-strong: #A9BBA5;  /* 悬停加深的滑块色（.scroll-fade / .terminal / .files-view 共用） */
 

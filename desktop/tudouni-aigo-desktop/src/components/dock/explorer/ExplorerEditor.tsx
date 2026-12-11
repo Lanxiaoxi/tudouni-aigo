@@ -115,39 +115,46 @@ function loaderFor(path: string): (() => Promise<Parser>) | null {
 // (markdown.css's `.hljs-*`), so switching to edit does not recolour the file.
 const highlight = HighlightStyle.define([
   { tag: [tags.comment, tags.quote], color: 'var(--code-comment)', fontStyle: 'italic' },
-  { tag: [tags.keyword, tags.modifier, tags.controlKeyword, tags.operatorKeyword], color: 'var(--term-ansi-5)' },
-  { tag: [tags.atom, tags.bool, tags.null, tags.typeName, tags.tagName, tags.meta, tags.deleted], color: 'var(--term-ansi-1)' },
-  { tag: [tags.attributeName, tags.className, tags.heading, tags.standard(tags.variableName), tags.propertyName], color: 'var(--term-ansi-3)' },
-  { tag: [tags.string, tags.regexp, tags.special(tags.string), tags.inserted], color: 'var(--term-ansi-2)' },
+  { tag: [tags.keyword, tags.modifier, tags.controlKeyword, tags.operatorKeyword], color: 'var(--code-keyword)' },
+  { tag: [tags.atom, tags.bool, tags.null, tags.typeName, tags.tagName, tags.meta, tags.deleted], color: 'var(--code-literal)' },
+  { tag: [tags.attributeName, tags.className, tags.heading, tags.standard(tags.variableName), tags.propertyName], color: 'var(--code-attr)' },
+  { tag: [tags.string, tags.regexp, tags.special(tags.string), tags.inserted], color: 'var(--code-string)' },
   { tag: [tags.number, tags.variableName], color: 'var(--code-number)' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: 'var(--term-ansi-4)' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: 'var(--code-function)' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strong, fontWeight: '600' },
 ]);
 
-const theme = EditorView.theme(
-  {
-    '&': {
-      height: '100%',
-      backgroundColor: 'var(--terminal-bg)',
-      color: 'var(--terminal-fg)',
-      fontSize: 'var(--text-code)',
-    },
-    '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.55' },
-    '.cm-content': { caretColor: 'var(--terminal-fg)' },
-    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--terminal-fg)' },
-    '.cm-gutters': { backgroundColor: 'var(--terminal-bg)', color: 'var(--code-comment)', border: 'none' },
-    '.cm-activeLine': { backgroundColor: 'rgba(255, 255, 255, 0.04)' },
-    '.cm-activeLineGutter': { backgroundColor: 'rgba(255, 255, 255, 0.06)' },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-      backgroundColor: 'rgba(120, 160, 255, 0.28)',
-    },
-    '.cm-selectionMatch': { backgroundColor: 'rgba(255, 255, 255, 0.10)' },
-    '&.cm-focused': { outline: 'none' },
-    '.cm-panels': { backgroundColor: 'var(--bg-secondary)', color: 'var(--fg)' },
+// Every colour is a `--code-*` token, so the editor follows the theme with the
+// preview. Only CodeMirror's own `dark` flag (which picks its base styles for
+// search panels, tooltips and the like) has to be told: see `isDarkTheme`.
+const themeSpec = {
+  '&': {
+    height: '100%',
+    backgroundColor: 'var(--code-bg)',
+    color: 'var(--code-fg)',
+    fontSize: 'var(--text-code)',
   },
-  { dark: true },
-);
+  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.55' },
+  '.cm-content': { caretColor: 'var(--code-fg)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--code-fg)' },
+  '.cm-gutters': { backgroundColor: 'var(--code-bg)', color: 'var(--code-comment)', border: 'none' },
+  '.cm-activeLine': { backgroundColor: 'var(--code-active-line)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--code-active-gutter)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+    backgroundColor: 'var(--code-selection)',
+  },
+  '.cm-selectionMatch': { backgroundColor: 'var(--code-match)' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-panels': { backgroundColor: 'var(--bg-secondary)', color: 'var(--fg)' },
+};
+const darkTheme = EditorView.theme(themeSpec, { dark: true });
+const lightTheme = EditorView.theme(themeSpec, { dark: false });
+
+/** `theme.ts` keeps `data-theme` on the root in step with the system. */
+function isDarkTheme(): boolean {
+  return document.documentElement.dataset.theme !== 'light';
+}
 
 function toDoc(text: string): Text {
   return Text.of(text.split(/\r\n|\r|\n/));
@@ -200,6 +207,7 @@ export const ExplorerEditor = forwardRef<EditorHandle, ExplorerEditorProps>(func
   useEffect(() => {
     if (host.current === null) return;
     const language = new Compartment();
+    const look = new Compartment();
     const extensions: Extension[] = [
       Prec.highest(
         keymap.of([
@@ -231,7 +239,7 @@ export const ExplorerEditor = forwardRef<EditorHandle, ExplorerEditorProps>(func
       EditorView.updateListener.of((update) => {
         if (update.docChanged) report(update.state.doc);
       }),
-      theme,
+      look.of(isDarkTheme() ? darkTheme : lightTheme),
     ];
     const v = new EditorView({
       parent: host.current,
@@ -240,6 +248,15 @@ export const ExplorerEditor = forwardRef<EditorHandle, ExplorerEditorProps>(func
     view.current = v;
     report(v.state.doc);
     v.focus();
+
+    // The system theme can flip while a file is open.
+    const themeWatch =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver(() => {
+            v.dispatch({ effects: look.reconfigure(isDarkTheme() ? darkTheme : lightTheme) });
+          });
+    themeWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
     let alive = true;
     const load = loaderFor(live.current.path);
@@ -253,6 +270,7 @@ export const ExplorerEditor = forwardRef<EditorHandle, ExplorerEditorProps>(func
 
     return () => {
       alive = false;
+      themeWatch?.disconnect();
       live.current.onDispose(v.state.doc.toString(), !v.state.doc.eq(saved.current));
       v.destroy();
       view.current = null;
