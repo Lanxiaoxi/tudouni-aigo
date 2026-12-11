@@ -6,6 +6,7 @@ import {
   GitBranch,
   Maximize2,
   Minimize2,
+  PanelRightClose,
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import {
 } from '@/state/workspaceDock/budget';
 import { regionOfMode, regionState, type DockCapabilities } from '@/state/workspaceDock/capabilities';
 import { useActiveWorkspaceKey } from '@/state/workspaceDock/selectors';
+import { dockWindowOps } from '@/state/workspaceDock/windowRole';
 import { DOCK_SHORTCUT_ARIA, DOCK_SHORTCUT_LABELS, TERMINAL_FOCUS_ATTR } from '@/state/workspaceDock/shortcuts';
 import type { DockMode } from '@/state/workspaceDock/uiState';
 import { DockEmpty } from './DockEmpty';
@@ -40,8 +42,8 @@ export interface WorkspaceDockProps {
    * from (see `useDockCapabilities`).
    */
   capabilities?: DockCapabilities | null;
-  /** Drawn in the detached dock window: the head has no pop-out and no X (the
-   *  window's own title bar has "dock back in" and close). */
+  /** Drawn in the detached dock window: the head swaps pop-out and X for
+   *  "dock back in" (the window's own title bar has close). */
   detached?: boolean;
 }
 
@@ -186,7 +188,22 @@ export function WorkspaceDock({ layout, capabilities, detached = false }: Worksp
             );
           })}
         </div>
-        {detached ? null : (
+        {detached ? (
+          // "Dock back in" sits where pop-out sits in the main window, so the
+          // pair is one place; the title bar keeps only the window's own controls.
+          <span className="dock-head-actions">
+            <Tip label={t('dock.dockIn')}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-compact dock-dockin"
+                aria-label={t('dock.dockIn')}
+                onClick={() => dockWindowOps().dockIn()}
+              >
+                <PanelRightClose size={13} />
+              </button>
+            </Tip>
+          </span>
+        ) : (
           <span className="dock-head-actions">
             <Tip label={t('dock.popOut')}>
               <button

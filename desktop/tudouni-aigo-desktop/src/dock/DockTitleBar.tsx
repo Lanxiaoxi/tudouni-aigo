@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Minus, PanelRightClose, Square, X } from 'lucide-react';
+import { Minus, Square, X } from 'lucide-react';
 import { useT } from '@/i18n/useT';
 import { Logo } from '@/components/ui/Logo';
-import { Tip } from '@/components/ui/kit';
 import { useActiveWorkspaceKey } from '@/state/workspaceDock/selectors';
 import { dockWindowOps } from '@/state/workspaceDock/windowRole';
 
 /**
  * The detached dock window's self-drawn title bar (D6): the same `.titlebar`
- * and `.wincontrols` as the main window, plus "dock back in" (D8).
+ * and `.wincontrols` as the main window. "Dock back in" (D8) lives in the
+ * dock's own head, where pop-out sits in the main window.
  *
  * X does **not** call the window's own `close()`: it runs the dock's close flow
  * (hand the terminals back, tell the main window), which ends with the main
@@ -69,16 +69,6 @@ export function DockTitleBar() {
       </span>
 
       <div className="wincontrols">
-        <Tip label={t('dock.dockIn')}>
-          <button
-            type="button"
-            className="wc"
-            aria-label={t('dock.dockIn')}
-            onClick={() => dockWindowOps().dockIn()}
-          >
-            <PanelRightClose size={13} />
-          </button>
-        </Tip>
         <button
           type="button"
           className="wc"

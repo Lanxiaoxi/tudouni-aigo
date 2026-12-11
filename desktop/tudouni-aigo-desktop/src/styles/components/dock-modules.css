@@ -388,7 +388,7 @@
 
 .dock-git-filter .dock-seg-btn {
   flex: 1 1 0;
-  height: calc(var(--control-h-compact) - 8px);
+  height: calc(var(--control-h-compact) - 2px);
 }
 
 .dock-git-group {
