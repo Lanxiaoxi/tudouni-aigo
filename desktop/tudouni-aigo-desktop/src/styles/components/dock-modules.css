@@ -760,6 +760,28 @@
   overflow: hidden;
 }
 
+/* Split wraps instead of scrolling sideways. Two columns share one horizontal
+   scroller, so a `min-content` cell grows past its grid track and its text
+   paints over the other side; wrapping keeps each side inside its own half,
+   and the grid row stretches both cells so the pair stays aligned. */
+.dock-diff.is-split,
+.dock-diff.is-split .dock-diff-hunk,
+.dock-diff.is-split .dock-diff-cell {
+  min-width: 0;
+}
+
+.dock-diff.is-split .dock-diff-text {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dock-diff.is-split .dock-diff-hunkhead {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .dock-diff-split > .dock-diff-cell + .dock-diff-cell {
   border-left: 1px solid var(--lb-line);
 }
