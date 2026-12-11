@@ -145,6 +145,9 @@ const LANG_BY_EXT: Record<string, string> = {
   yaml: 'yaml',
   json: 'json',
   jsonc: 'json',
+  // One JSON value per line: the json grammar colours each line on its own.
+  jsonl: 'json',
+  ndjson: 'json',
   toml: 'ini',
   ini: 'ini',
   md: 'markdown',

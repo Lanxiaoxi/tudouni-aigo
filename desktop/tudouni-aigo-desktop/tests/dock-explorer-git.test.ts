@@ -710,6 +710,7 @@ test('what kind of file: images by name or mime, markdown, code, text', () => {
   assert.equal(previewKindOf('notes.log', ''), 'text');
   assert.equal(languageOfPath('Makefile'), 'makefile');
   assert.equal(languageOfPath('src/x.tsx'), 'typescript');
+  assert.equal(languageOfPath('.tudouni/sessions/a.jsonl'), 'json');
   assert.equal(languageOfPath('noext'), null);
 });
 

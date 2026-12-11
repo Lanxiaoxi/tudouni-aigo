@@ -98,7 +98,7 @@ const LANGUAGES: Record<string, () => Promise<Parser>> = {
 };
 
 const ALIASES: Record<string, string> = {
-  mjs: 'js', cjs: 'js', jsx: 'js', tsx: 'ts', mts: 'ts', cts: 'ts', jsonc: 'json',
+  mjs: 'js', cjs: 'js', jsx: 'js', tsx: 'ts', mts: 'ts', cts: 'ts', jsonc: 'json', jsonl: 'json', ndjson: 'json',
   bash: 'sh', zsh: 'sh', psm1: 'ps1', yml: 'yaml', properties: 'ini', cfg: 'ini',
   htm: 'html', svg: 'xml', xaml: 'xml', csproj: 'xml', h: 'c', cc: 'cpp', hpp: 'cpp',
   cxx: 'cpp', patch: 'diff',
