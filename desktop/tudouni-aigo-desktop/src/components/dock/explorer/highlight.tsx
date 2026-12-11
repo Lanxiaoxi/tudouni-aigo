@@ -1,29 +1,20 @@
 /**
- * Syntax highlighting for the file preview, through the same `rehype-highlight`
- * (highlight.js) the transcript's code blocks use — no second highlighter.
+ * Syntax highlighting for the file preview and the Git diff, through the same
+ * highlighter the transcript's code blocks use (`@/utils/highlighter`): one
+ * set of grammars and aliases, so a language coloured in one is coloured in all.
  *
  * The plugin is a hast transformer, so a one-block tree is handed to it directly
  * and the highlighted `<code>` children are turned into React elements here.
  * That keeps the line-number gutter ours (a gutter inside the highlighted
- * output would have to split spans that cross lines) and avoids importing
- * packages this project does not declare (`lowlight`, `hast-util-*`).
- *
- * Loaded on first use, like `Markdown.tsx` does: it is the heaviest piece of
- * the stack and nothing needs it before a code file is opened.
+ * output would have to split spans that cross lines).
  */
 import { createElement, type ReactNode } from 'react';
+import { loadHighlighter, type Highlighter } from '@/utils/highlighter';
 
-type Plugin = typeof import('rehype-highlight').default;
-type Tree = Parameters<ReturnType<Plugin>>[0];
+type Tree = Parameters<ReturnType<Highlighter['plugin']>>[0];
 
 /** Text longer than this is shown plain: highlighting is synchronous. */
 export const HIGHLIGHT_MAX_CHARS = 400_000;
-
-let pluginPromise: Promise<Plugin | null> | null = null;
-function loadPlugin(): Promise<Plugin | null> {
-  pluginPromise ??= import('rehype-highlight').then((m) => m.default).catch(() => null);
-  return pluginPromise;
-}
 
 export interface LooseNode {
   type: string;
@@ -155,8 +146,8 @@ export async function highlightDiff<L extends SideLine>(
 }
 
 async function highlightTree(code: string, language: string): Promise<LooseNode[] | null> {
-  const plugin = await loadPlugin();
-  if (plugin === null) return null;
+  const hl = await loadHighlighter();
+  if (hl === null) return null;
   try {
     const codeEl: LooseNode = {
       type: 'element',
@@ -168,7 +159,7 @@ async function highlightTree(code: string, language: string): Promise<LooseNode[
       type: 'root',
       children: [{ type: 'element', tagName: 'pre', properties: {}, children: [codeEl] }],
     } as unknown as Tree;
-    const run = plugin() as unknown as (tree: Tree, file: { message: () => void }) => void;
+    const run = hl.plugin(hl.options) as unknown as (tree: Tree, file: { message: () => void }) => void;
     run(tree, { message: () => undefined });
     return codeEl.children ?? [];
   } catch {

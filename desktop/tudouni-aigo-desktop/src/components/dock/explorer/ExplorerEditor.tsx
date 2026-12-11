@@ -30,10 +30,9 @@ import {
   bracketMatching,
   indentOnInput,
   syntaxHighlighting,
-  type StreamParser,
 } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
-import { extOf } from '@/state/workspaceDock/previewModel';
+import { editorLoaderFor } from './editorLanguages';
 
 export interface EditorHandle {
   /** The document joined with `eol`. */
@@ -60,53 +59,6 @@ export interface ExplorerEditorProps {
   /** Called as the editor goes away, with its last text, so unsaved work can
    *  be kept somewhere. */
   onDispose: (text: string, dirty: boolean) => void;
-}
-
-/* ---------------- languages ---------------- */
-
-type Parser = StreamParser<unknown>;
-const p = (load: Promise<unknown>) => load as Promise<Parser>;
-
-// Legacy (stream) modes: small, one file each, loaded only for the file open.
-const LANGUAGES: Record<string, () => Promise<Parser>> = {
-  go: () => p(import('@codemirror/legacy-modes/mode/go').then((m) => m.go)),
-  js: () => p(import('@codemirror/legacy-modes/mode/javascript').then((m) => m.javascript)),
-  ts: () => p(import('@codemirror/legacy-modes/mode/javascript').then((m) => m.typescript)),
-  json: () => p(import('@codemirror/legacy-modes/mode/javascript').then((m) => m.json)),
-  py: () => p(import('@codemirror/legacy-modes/mode/python').then((m) => m.python)),
-  rs: () => p(import('@codemirror/legacy-modes/mode/rust').then((m) => m.rust)),
-  sh: () => p(import('@codemirror/legacy-modes/mode/shell').then((m) => m.shell)),
-  ps1: () => p(import('@codemirror/legacy-modes/mode/powershell').then((m) => m.powerShell)),
-  yaml: () => p(import('@codemirror/legacy-modes/mode/yaml').then((m) => m.yaml)),
-  toml: () => p(import('@codemirror/legacy-modes/mode/toml').then((m) => m.toml)),
-  ini: () => p(import('@codemirror/legacy-modes/mode/properties').then((m) => m.properties)),
-  css: () => p(import('@codemirror/legacy-modes/mode/css').then((m) => m.css)),
-  scss: () => p(import('@codemirror/legacy-modes/mode/css').then((m) => m.sCSS)),
-  less: () => p(import('@codemirror/legacy-modes/mode/css').then((m) => m.less)),
-  xml: () => p(import('@codemirror/legacy-modes/mode/xml').then((m) => m.xml)),
-  html: () => p(import('@codemirror/legacy-modes/mode/xml').then((m) => m.html)),
-  c: () => p(import('@codemirror/legacy-modes/mode/clike').then((m) => m.c)),
-  cpp: () => p(import('@codemirror/legacy-modes/mode/clike').then((m) => m.cpp)),
-  java: () => p(import('@codemirror/legacy-modes/mode/clike').then((m) => m.java)),
-  kt: () => p(import('@codemirror/legacy-modes/mode/clike').then((m) => m.kotlin)),
-  cs: () => p(import('@codemirror/legacy-modes/mode/clike').then((m) => m.csharp)),
-  swift: () => p(import('@codemirror/legacy-modes/mode/swift').then((m) => m.swift)),
-  sql: () => p(import('@codemirror/legacy-modes/mode/sql').then((m) => m.standardSQL)),
-  lua: () => p(import('@codemirror/legacy-modes/mode/lua').then((m) => m.lua)),
-  rb: () => p(import('@codemirror/legacy-modes/mode/ruby').then((m) => m.ruby)),
-  diff: () => p(import('@codemirror/legacy-modes/mode/diff').then((m) => m.diff)),
-};
-
-const ALIASES: Record<string, string> = {
-  mjs: 'js', cjs: 'js', jsx: 'js', tsx: 'ts', mts: 'ts', cts: 'ts', jsonc: 'json', jsonl: 'json', ndjson: 'json',
-  bash: 'sh', zsh: 'sh', psm1: 'ps1', yml: 'yaml', properties: 'ini', cfg: 'ini',
-  htm: 'html', svg: 'xml', xaml: 'xml', csproj: 'xml', h: 'c', cc: 'cpp', hpp: 'cpp',
-  cxx: 'cpp', patch: 'diff',
-};
-
-function loaderFor(path: string): (() => Promise<Parser>) | null {
-  const ext = extOf(path);
-  return LANGUAGES[ALIASES[ext] ?? ext] ?? null;
 }
 
 /* ---------------- look ---------------- */
@@ -259,7 +211,7 @@ export const ExplorerEditor = forwardRef<EditorHandle, ExplorerEditorProps>(func
     themeWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
     let alive = true;
-    const load = loaderFor(live.current.path);
+    const load = editorLoaderFor(live.current.path);
     if (load !== null) {
       void load()
         .then((parser) => {

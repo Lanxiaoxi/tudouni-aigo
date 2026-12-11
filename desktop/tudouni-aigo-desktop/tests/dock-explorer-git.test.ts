@@ -31,7 +31,9 @@ import {
   statusEntries,
 } from '@/state/workspaceDock/gitModel';
 import { parseUnifiedDiff, splitAvailable, splitRows } from '@/state/workspaceDock/diffParse';
-import { highlightDiff, splitHighlightedLines } from '@/components/dock/explorer/highlight';
+import { highlightDiff, highlightLines, splitHighlightedLines } from '@/components/dock/explorer/highlight';
+import { EDITOR_MODES } from '@/components/dock/explorer/editorLanguages';
+import { LANGUAGES, editorModeOf } from '@/utils/languages';
 import {
   appendRead,
   countShownLines,
@@ -601,6 +603,40 @@ test('empty and truncated input do not throw and keep what parsed', () => {
   const cut = parseUnifiedDiff('--- a/f\n+++ b/f\n@@ -1,5 +1,5 @@\n a\n-b\n+c\n d');
   assert.equal(cut.hunks.length, 1);
   assert.equal(cut.hunks[0]!.lines.length, 4);
+});
+
+test('every language in the table is known to the engine that is named for it', async () => {
+  const { HIGHLIGHT_OPTIONS } = await import('@/utils/highlightGrammars');
+  const registered = new Set(Object.keys(HIGHLIGHT_OPTIONS.languages ?? {}));
+  const seenExt = new Map<string, string>();
+  for (const spec of LANGUAGES) {
+    if (spec.hljs !== null) assert.ok(registered.has(spec.hljs), `highlight.js has no "${spec.hljs}"`);
+    if (spec.editor !== null) {
+      const parser = await EDITOR_MODES[spec.editor]();
+      assert.equal(typeof parser?.token, 'function', `editor mode "${spec.editor}" did not load`);
+    }
+    for (const ext of spec.exts) {
+      assert.equal(seenExt.has(ext), false, `.${ext} is listed twice`);
+      seenExt.set(ext, spec.hljs ?? '');
+    }
+  }
+});
+
+test('one table answers for the preview, the editor and fenced blocks', async () => {
+  assert.equal(languageOfPath('scripts/build.ps1'), 'powershell', 'the preview colours .ps1 now');
+  assert.equal(editorModeOf('scripts/build.ps1'), 'ps1');
+  assert.equal(languageOfPath('app/Dockerfile'), 'dockerfile');
+  assert.equal(editorModeOf('app/Dockerfile'), 'dockerfile');
+  assert.equal(languageOfPath('api/v1.proto'), 'protobuf');
+  assert.equal(languageOfPath('ui/Main.xaml'), 'xml');
+  assert.equal(languageOfPath('Makefile'), 'makefile');
+  assert.equal(editorModeOf('Makefile'), null, 'no editor mode: plain, by decision');
+  assert.equal(editorModeOf('README.md'), null);
+  assert.equal(editorModeOf('index.php'), null);
+  assert.equal(languageOfPath('notes.txt'), null);
+  // A fence tagged like a file extension is coloured like the file.
+  const hl = await highlightLines(['$x = Get-Item .'], 'ps1');
+  assert.ok(hl !== null && hl[0]!.some((s) => s.classes.length > 0), '```ps1 is coloured');
 });
 
 test('highlighted output is cut into lines, spans crossing a break copied onto each', () => {

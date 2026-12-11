@@ -7,6 +7,7 @@ import { useT } from '@/i18n/useT';
 import { Tip } from '@/components/ui/kit';
 import { useSessionField } from '@/state/store';
 import { copyText } from '@/utils/clipboard';
+import { currentHighlighter, loadHighlighter, type Highlighter } from '@/utils/highlighter';
 import { fenceLanguage, fenceLayout } from './fence';
 import { tableToTsv } from './tableText';
 import { MarkdownImage } from './MarkdownImage';
@@ -42,37 +43,21 @@ import { openFilePath } from '@/runtime/tauri';
  */
 
 type Components = Parameters<typeof ReactMarkdown>[0]['components'];
-type Highlight = typeof import('rehype-highlight').default;
 
-/** highlight.js, fetched once per app run, off the module-eval path. It is by
- * far the heaviest piece of this stack, and none of it is needed before the
- * first answer with a fenced block is on screen. The loaded module lives in a
- * module-level slot rather than in hook state, so a render that happens after
- * the load sees it on the first pass — which is what the find and fence tests,
- * synchronous `renderToStaticMarkup` renders with no effects, rely on.
- *
- * The promise is memoized so a burst of answers shares one load. */
-let highlightLoaded: Highlight | null = null;
-let highlightPromise: Promise<void> | null = null;
-
-/** Resolve highlight.js; a no-op once it is in. Exposed because the tests
- * render this component synchronously and need the plugin in place before
- * the render, not one effect after it. */
+/** Resolve highlight.js (`@/utils/highlighter`, shared with the Explorer); a
+ * no-op once it is in. Exposed because the tests render this component
+ * synchronously and need the plugin in place before the render, not one
+ * effect after it. */
 export function ensureHighlightLoaded(): Promise<void> {
-  highlightPromise ??= import('rehype-highlight')
-    .then((m) => {
-      highlightLoaded = m.default;
-    })
-    .catch(() => undefined);
-  return highlightPromise;
+  return loadHighlighter().then(() => undefined);
 }
 
-function useHighlight(): Highlight | null {
+function useHighlight(): Highlighter | null {
   const [, bump] = useState(0);
   useEffect(() => {
-    void ensureHighlightLoaded().then(() => bump((n) => n + 1));
+    if (currentHighlighter() === null) void loadHighlighter().then(() => bump((n) => n + 1));
   }, []);
-  return highlightLoaded;
+  return currentHighlighter();
 }
 
 /**
@@ -280,7 +265,7 @@ export function Markdown({ text }: { text: string }) {
     <div className="md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkAutolinkFix, remarkFilePath]}
-        rehypePlugins={highlight ? [highlight] : []}
+        rehypePlugins={highlight ? [[highlight.plugin, highlight.options]] : []}
         components={components}
         urlTransform={imageUrlTransform}
       >

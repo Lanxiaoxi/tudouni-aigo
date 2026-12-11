@@ -6,6 +6,7 @@
  * about the length, and how a refresh keeps what was already read.
  */
 import type { FsReadData } from '@/workspaceHost/protocol';
+import { hljsLanguageOf } from '@/utils/languages';
 
 /** The first range, and each "load more": the host's default and the spec. */
 export const PREVIEW_CHUNK = 262144;
@@ -124,67 +125,10 @@ export function isMarkdownPath(path: string): boolean {
   return MARKDOWN_EXT.has(extOf(path));
 }
 
-/** File extension → a highlight.js language name, for what is not the same. */
-const LANG_BY_EXT: Record<string, string> = {
-  ts: 'typescript',
-  tsx: 'typescript',
-  mts: 'typescript',
-  cts: 'typescript',
-  js: 'javascript',
-  jsx: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  py: 'python',
-  rs: 'rust',
-  go: 'go',
-  rb: 'ruby',
-  sh: 'bash',
-  bash: 'bash',
-  zsh: 'bash',
-  yml: 'yaml',
-  yaml: 'yaml',
-  json: 'json',
-  jsonc: 'json',
-  // One JSON value per line: the json grammar colours each line on its own.
-  jsonl: 'json',
-  ndjson: 'json',
-  toml: 'ini',
-  ini: 'ini',
-  md: 'markdown',
-  html: 'xml',
-  htm: 'xml',
-  xml: 'xml',
-  svg: 'xml',
-  css: 'css',
-  scss: 'scss',
-  less: 'less',
-  java: 'java',
-  kt: 'kotlin',
-  c: 'c',
-  h: 'c',
-  cc: 'cpp',
-  cpp: 'cpp',
-  hpp: 'cpp',
-  cs: 'csharp',
-  swift: 'swift',
-  php: 'php',
-  sql: 'sql',
-  lua: 'lua',
-  diff: 'diff',
-  patch: 'diff',
-  makefile: 'makefile',
-  mk: 'makefile',
-};
-
-/**
- * A highlight.js language for the file, or `null` for plain text. Only
- * languages in rehype-highlight's default ("common") set are named: asking
- * for one it has not registered makes it skip the block anyway.
- */
+/** A highlight.js language for the file, or `null` for plain text. The table
+ *  is `@/utils/languages`, shared with the editor and the transcript. */
 export function languageOfPath(path: string): string | null {
-  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
-  if (name === 'makefile') return 'makefile';
-  return LANG_BY_EXT[extOf(path)] ?? null;
+  return hljsLanguageOf(path);
 }
 
 export function previewKindOf(path: string, mime: string): PreviewKind {
