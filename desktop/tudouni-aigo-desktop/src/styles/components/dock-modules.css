@@ -567,6 +567,22 @@
   font-weight: 400;
 }
 
+.dock-view-head-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+}
+
+/* Pushes the buttons to the right edge whether or not a meta span precedes them. */
+.dock-view-head-meta + .dock-view-actions,
+.dock-view-title + .dock-view-actions {
+  margin-left: auto;
+}
+
 .dock-view-actions {
   flex: none;
   display: inline-flex;

@@ -655,12 +655,13 @@ function FileView({ workspace, capabilities, columns }: DockModuleProps) {
     setSelectedFile(id, null);
     if (columns === 'single' && tabCount <= 1) setDockPane('navigator');
   };
-  const header = (extra?: ReactNode) => (
+  const header = (extra?: ReactNode, meta?: ReactNode) => (
     <div className="dock-view-head">
       <span className="dock-view-title" title={path}>
         {name}
         <span className="dock-view-path">{path}</span>
       </span>
+      {meta !== undefined && meta !== null ? <span className="dock-view-head-meta">{meta}</span> : null}
       <span className="dock-view-actions">
         {extra}
         <Tip label={t('dock.explorer.view.reload')}>
@@ -898,6 +899,20 @@ function FileView({ workspace, capabilities, columns }: DockModuleProps) {
       </Tip>
     );
 
+  // The size / lines / encoding summary lives in the title row, in the blank
+  // space after the file name, instead of costing a row of its own.
+  const metaText = [
+    formatBytes(preview.size),
+    content === ''
+      ? t('dock.explorer.view.empty')
+      : lines.total !== null
+        ? t('dock.explorer.view.lines', { n: lines.total })
+        : lines.atLeast
+          ? t('dock.explorer.view.linesFirst', { n: lines.shown })
+          : t('dock.explorer.view.lines', { n: lines.shown }),
+    ...(preview.encoding !== '' ? [preview.encoding] : []),
+  ].join(' · ');
+
   return (
     <div className="dock-view">
       {header(
@@ -905,24 +920,13 @@ function FileView({ workspace, capabilities, columns }: DockModuleProps) {
           {toggle}
           {editButton}
         </>,
+        metaText,
       )}
       {editError !== null ? (
         <div className="dock-view-banner is-error" role="alert">
           {editError}
         </div>
       ) : null}
-      <div className="dock-view-meta">
-        {formatBytes(preview.size)}
-        {' · '}
-        {content === ''
-          ? t('dock.explorer.view.empty')
-          : lines.total !== null
-            ? t('dock.explorer.view.lines', { n: lines.total })
-            : lines.atLeast
-              ? t('dock.explorer.view.linesFirst', { n: lines.shown })
-              : t('dock.explorer.view.lines', { n: lines.shown })}
-        {preview.encoding !== '' ? ` · ${preview.encoding}` : ''}
-      </div>
       {error !== null ? (
         <div className="dock-view-banner is-error" role="alert">
           {t('dock.explorer.view.failed')}: {error}
