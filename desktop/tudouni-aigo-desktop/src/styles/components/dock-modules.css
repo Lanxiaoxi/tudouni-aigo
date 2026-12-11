@@ -435,6 +435,107 @@
   min-width: 0;
 }
 
+/* The Explorer's open files (ExplorerTabs). The file view below fills what is
+   left; it keeps its own `.dock-view` column, so it needs a box to fill. */
+.dock-view-tabbed {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.dock-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-height: 30px;
+  border-bottom: 1px solid var(--lb-line);
+  scrollbar-width: thin;
+}
+
+.dock-tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  max-width: 200px;
+  border-right: 1px solid var(--lb-line);
+  color: var(--fg-muted);
+  font-size: var(--text-compact);
+}
+
+.dock-tab:hover {
+  background: var(--lb-hover);
+  color: var(--fg);
+}
+
+.dock-tab.is-active {
+  background: var(--lb-selected);
+  color: var(--accent-text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* The preview tab is italic, as in other editors: the next single click in
+   the tree replaces it. The title says so too, so slant is not the only cue. */
+.dock-tab.is-preview .dock-tab-name {
+  font-style: italic;
+}
+
+.dock-tab-main {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 100%;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dock-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-tab-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.dock-tab:hover .dock-tab-close,
+.dock-tab.is-active .dock-tab-close,
+.dock-tab-close:focus-visible {
+  opacity: 1;
+}
+
+.dock-tab-close:hover {
+  background: var(--lb-hover);
+  color: var(--fg);
+}
+
+.dock-tab-main:focus-visible,
+.dock-tab-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .dock-view-head {
   flex: none;
   display: flex;

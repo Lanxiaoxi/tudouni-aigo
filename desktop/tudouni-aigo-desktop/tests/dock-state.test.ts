@@ -16,10 +16,17 @@ import { workspaceIdFor } from '@/state/workspaceDock/workspaceId';
 import { workspaceIdOf } from '@/workspaceHost/workspaceId';
 import {
   EMPTY_WORKSPACE_UI,
+  MAX_OPEN_FILES,
   MAX_REMEMBERED_WORKSPACES,
+  normaliseTabs,
   sanitizeWorkspaceUi,
   sanitizeWorkspaceUiMap,
   withDirExpanded,
+  withFileOpened,
+  withFilePinned,
+  withFilesClosed,
+  withFilesMoved,
+  withFilesRemoved,
   withWorkspaceUi,
 } from '@/state/workspaceDock/uiState';
 import {
@@ -142,6 +149,83 @@ test('a stored record is read back defensively', () => {
   assert.equal(bad.searchQuery, '');
   assert.deepEqual(sanitizeWorkspaceUiMap([]), {});
   assert.deepEqual(Object.keys(sanitizeWorkspaceUiMap({ '': {}, 'local:/a': {} })), ['local:/a']);
+});
+
+/* ---------------- the Explorer's tabs ---------------- */
+
+const NO_TABS = { openFiles: [] as readonly string[], selectedFile: null, previewFile: null };
+
+test('a single click replaces the preview tab; a pinned open adds a tab', () => {
+  let tabs = withFileOpened(NO_TABS, 'a.go', false);
+  assert.deepEqual(tabs, { openFiles: ['a.go'], selectedFile: 'a.go', previewFile: 'a.go' });
+  tabs = withFileOpened(tabs, 'b.go', false);
+  assert.deepEqual(tabs.openFiles, ['b.go'], 'clicking down the tree does not pile up tabs');
+  tabs = withFilePinned(tabs, 'b.go');
+  assert.equal(tabs.previewFile, null);
+  tabs = withFileOpened(tabs, 'c.go', false);
+  assert.deepEqual(tabs.openFiles, ['b.go', 'c.go']);
+  assert.equal(tabs.previewFile, 'c.go');
+  tabs = withFileOpened(tabs, 'b.go', false);
+  assert.equal(tabs.selectedFile, 'b.go', 'an open tab is only activated');
+  assert.equal(tabs.previewFile, 'c.go');
+  tabs = withFileOpened(tabs, 'd.go', true);
+  assert.deepEqual(tabs.openFiles, ['b.go', 'd.go', 'c.go'], 'pinned: inserted after the active tab');
+  assert.equal(tabs.previewFile, 'c.go');
+  tabs = withFileOpened(tabs, 'c.go', true);
+  assert.equal(tabs.previewFile, null, 'reopening the preview tab pinned keeps it');
+});
+
+test('closing the active tab hands over to its neighbour', () => {
+  const tabs = { openFiles: ['a', 'b', 'c'], selectedFile: 'b', previewFile: 'c' };
+  assert.equal(withFilesClosed(tabs, (p) => p === 'b').selectedFile, 'c');
+  assert.equal(withFilesClosed({ ...tabs, selectedFile: 'c' }, (p) => p === 'c').selectedFile, 'b');
+  const closedPreview = withFilesClosed(tabs, (p) => p === 'c');
+  assert.equal(closedPreview.previewFile, null);
+  assert.equal(closedPreview.selectedFile, 'b');
+  assert.deepEqual(withFilesClosed(tabs, () => true), NO_TABS);
+  assert.equal(withFilesClosed(tabs, () => false), tabs, 'nothing closed: same object');
+});
+
+test('tabs follow a rename and close on a delete', () => {
+  const tabs = { openFiles: ['src/a.go', 'src/x/b.go', 'c.go'], selectedFile: 'src/x/b.go', previewFile: 'src/a.go' };
+  const moved = withFilesMoved(tabs, 'src', 'lib');
+  assert.deepEqual(moved, { openFiles: ['lib/a.go', 'lib/x/b.go', 'c.go'], selectedFile: 'lib/x/b.go', previewFile: 'lib/a.go' });
+  assert.equal(withFilesMoved(tabs, 'nope', 'x'), tabs);
+  const removed = withFilesRemoved(tabs, 'src');
+  assert.deepEqual(removed, { openFiles: ['c.go'], selectedFile: 'c.go', previewFile: null });
+});
+
+test('a record from before tabs opens its one file as a tab; the count is capped', () => {
+  const old = sanitizeWorkspaceUi({ selectedFile: 'a/x.go' });
+  assert.deepEqual(old.openFiles, ['a/x.go']);
+  assert.equal(old.selectedFile, 'a/x.go');
+  assert.equal(old.previewFile, null);
+  const bad = sanitizeWorkspaceUi({ openFiles: ['a', 'a', 5, ''], selectedFile: null, previewFile: 'zz' });
+  assert.deepEqual(bad.openFiles, ['a']);
+  assert.equal(bad.selectedFile, 'a', 'a tab is active whenever there is one');
+  assert.equal(bad.previewFile, null);
+  const many = Array.from({ length: MAX_OPEN_FILES + 5 }, (_, i) => `f${i}`);
+  const capped = normaliseTabs(many, 'f0', null);
+  assert.equal(capped.openFiles.length, MAX_OPEN_FILES);
+  assert.equal(capped.openFiles.includes('f0'), true, 'the active tab survives the cap');
+  assert.equal(capped.openFiles.includes('f1'), false, 'the oldest others go');
+});
+
+test('the slice: a jump opens a pinned tab, `null` closes the active one', () => {
+  const store = createAppStore();
+  const s = () => store.getState();
+  const id = 'local:/tabs';
+  s().openWorkspaceFile(id, 'a.go', false);
+  s().setWorkspaceSelectedFile(id, 'b.go');
+  assert.deepEqual(s().workspaceUi[id]?.openFiles, ['a.go', 'b.go']);
+  assert.equal(s().workspaceUi[id]?.previewFile, 'a.go');
+  s().setWorkspaceSelectedFile(id, null);
+  assert.deepEqual(s().workspaceUi[id]?.openFiles, ['a.go']);
+  assert.equal(s().workspaceUi[id]?.selectedFile, 'a.go');
+  s().moveWorkspaceFiles(id, 'a.go', 'z.go');
+  assert.equal(s().workspaceUi[id]?.selectedFile, 'z.go');
+  s().closeWorkspaceFiles(id, ['z.go']);
+  assert.equal(s().workspaceUi[id]?.selectedFile, null);
 });
 
 /* ---------------- the store slice ---------------- */

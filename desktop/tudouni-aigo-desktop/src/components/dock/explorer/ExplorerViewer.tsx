@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FileQuestion, FileText, Pencil, RefreshCw, Save, X } from 'lucide-react';
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
@@ -26,6 +26,7 @@ import {
   dropDraft,
   getDraft,
   onDraftPathsChanged,
+  onDraftsChanged,
   setDraft,
   takeEditRequest,
 } from '@/state/workspaceDock/editDrafts';
@@ -86,13 +87,140 @@ interface ImageView {
  * (the old text stays up until the new arrives), which is what keeps the scroll
  * position.
  */
-export function ExplorerViewer({ workspace, capabilities, columns }: DockModuleProps) {
+export function ExplorerViewer(props: DockModuleProps) {
+  const ui = useWorkspaceUi(props.workspace.workspaceId);
+  if (ui.openFiles.length === 0) return <FileView {...props} />;
+  return (
+    <div className="dock-view">
+      <ExplorerTabs workspaceId={props.workspace.workspaceId} columns={props.columns} />
+      <div className="dock-view-tabbed">
+        <FileView {...props} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The strip of open files above the viewer. One of them may be the transient
+ * preview tab (italic): a single click in the tree replaces it, a double click
+ * on it — or starting to edit it — keeps it.
+ */
+function ExplorerTabs({ workspaceId: id, columns }: { workspaceId: string; columns: DockModuleProps['columns'] }) {
+  const t = useT();
+  const ui = useWorkspaceUi(id);
+  const openFile = useApp((s) => s.openWorkspaceFile);
+  const pinFile = useApp((s) => s.pinWorkspaceFile);
+  const closeFiles = useApp((s) => s.closeWorkspaceFiles);
+  const setDockPane = useApp((s) => s.setDockPane);
+  const stripRef = useRef<HTMLDivElement>(null);
+  // Drafts live outside the store; re-render when one is filed or dropped.
+  const [, setTick] = useState(0);
+  useEffect(() => onDraftsChanged(() => setTick((x) => x + 1)), []);
+
+  const close = (path: string) => {
+    // Closing a tab does not lose typed text: the editor files it as a draft
+    // as it unmounts, and the tab reopens into it.
+    if (ui.openFiles.length === 1 && columns === 'single') setDockPane('navigator');
+    closeFiles(id, [path]);
+  };
+
+  // Keep the active tab in view after it changes (a tree click, a close).
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (strip === null || ui.selectedFile === null) return;
+    for (const el of strip.querySelectorAll<HTMLElement>('[data-tab-path]')) {
+      if (el.dataset.tabPath === ui.selectedFile) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [ui.selectedFile]);
+
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const n = ui.openFiles.length;
+    let to: number | null = null;
+    if (e.key === 'ArrowRight') to = (index + 1) % n;
+    else if (e.key === 'ArrowLeft') to = (index - 1 + n) % n;
+    else if (e.key === 'Home') to = 0;
+    else if (e.key === 'End') to = n - 1;
+    else if (e.key === 'Delete') {
+      e.preventDefault();
+      close(ui.openFiles[index]!);
+      return;
+    }
+    if (to === null) return;
+    e.preventDefault();
+    const target = ui.openFiles[to]!;
+    openFile(id, target, false);
+    stripRef.current?.querySelector<HTMLElement>(`[data-tab-index="${to}"]`)?.focus();
+  };
+
+  return (
+    <div className="dock-tabs" role="tablist" aria-label={t('dock.explorer.tabs.label')} ref={stripRef}>
+      {ui.openFiles.map((path, index) => {
+        const active = path === ui.selectedFile;
+        const isPreview = path === ui.previewFile;
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        const unsaved = getDraft(id, path) !== null;
+        return (
+          <div
+            key={path}
+            data-tab-path={path}
+            className={`dock-tab${active ? ' is-active' : ''}${isPreview ? ' is-preview' : ''}`}
+            onAuxClick={(e) => {
+              // Middle click closes, as in every editor with tabs.
+              if (e.button === 1) {
+                e.preventDefault();
+                close(path);
+              }
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              className="dock-tab-main"
+              data-tab-index={index}
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              title={isPreview ? `${path} · ${t('dock.explorer.tabs.preview')}` : path}
+              onClick={() => {
+                openFile(id, path, false);
+                if (columns === 'single') setDockPane('viewer');
+              }}
+              onDoubleClick={() => pinFile(id, path)}
+              onKeyDown={(e) => onKey(e, index)}
+            >
+              <span className="dock-tab-name">{name}</span>
+              {unsaved ? (
+                <span className="dock-dirty" aria-label={t('dock.explorer.edit.unsaved')}>
+                  ●
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className="dock-tab-close"
+              tabIndex={-1}
+              aria-label={t('dock.explorer.tabs.close', { name })}
+              title={t('dock.explorer.tabs.close', { name })}
+              onClick={() => close(path)}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function FileView({ workspace, capabilities, columns }: DockModuleProps) {
   const t = useT();
   const id = workspace.workspaceId;
-  const path = useWorkspaceUi(id).selectedFile;
+  const ui = useWorkspaceUi(id);
+  const path = ui.selectedFile;
+  const tabCount = ui.openFiles.length;
   const client = useHostClient(id);
   const cache = useWorkspaceCache(id);
   const setSelectedFile = useApp((s) => s.setWorkspaceSelectedFile);
+  const pinFile = useApp((s) => s.pinWorkspaceFile);
   const setDockPane = useApp((s) => s.setDockPane);
 
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -272,6 +400,8 @@ export function ExplorerViewer({ workspace, capabilities, columns }: DockModuleP
   const startEdit = useCallback(
     async (file: string) => {
       if (!client || sessionRef.current !== null) return;
+      // Editing a file keeps its tab: the next tree click must not replace it.
+      pinFile(id, file);
       setOpening(true);
       setEditError(null);
       try {
@@ -311,7 +441,7 @@ export function ExplorerViewer({ workspace, capabilities, columns }: DockModuleP
         setOpening(false);
       }
     },
-    [client, id, t],
+    [client, id, t, pinFile],
   );
 
   /** What the editor leaves behind as it unmounts: a draft when it was dirty. */
@@ -521,8 +651,9 @@ export function ExplorerViewer({ workspace, capabilities, columns }: DockModuleP
   // diff, had no other way to clear its selection, so a person who opened one
   // file was stuck on it (the single-column "Back" only returns to the list).
   const closePreview = () => {
+    // Closes the active tab; the next one takes its place.
     setSelectedFile(id, null);
-    if (columns === 'single') setDockPane('navigator');
+    if (columns === 'single' && tabCount <= 1) setDockPane('navigator');
   };
   const header = (extra?: ReactNode) => (
     <div className="dock-view-head">

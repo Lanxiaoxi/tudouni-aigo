@@ -25,7 +25,17 @@ import { persistPrefs } from '../prefs';
 import { clampDockNavWidth, clampDockTermHeight, clampDockWidth } from '../workspaceDock/budget';
 import { saveWorkspaceUi } from '../workspaceDock/persist';
 import { applyDockShortcut } from '../workspaceDock/shortcuts';
-import { withDirExpanded, withWorkspaceUi, type WorkspaceUiState } from '../workspaceDock/uiState';
+import {
+  EMPTY_WORKSPACE_UI,
+  withDirExpanded,
+  withFileOpened,
+  withFilePinned,
+  withFilesClosed,
+  withFilesMoved,
+  withFilesRemoved,
+  withWorkspaceUi,
+  type WorkspaceUiState,
+} from '../workspaceDock/uiState';
 import {
   DOCK_PATCH_KEYS,
   dockWindowOps,
@@ -52,6 +62,11 @@ type DockSliceKeys =
   | 'setDockWindowRect'
   | 'toggleWorkspaceDir'
   | 'setWorkspaceSelectedFile'
+  | 'openWorkspaceFile'
+  | 'pinWorkspaceFile'
+  | 'closeWorkspaceFiles'
+  | 'moveWorkspaceFiles'
+  | 'removeWorkspaceFiles'
   | 'setWorkspaceGitSelection'
   | 'setWorkspaceActiveTerminal'
   | 'setWorkspaceSearch'
@@ -97,6 +112,8 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
     // The choice was the main window's; it has to forget it too.
     if (isDockWindow()) sendToMain({ t: 'pick_end', done: false });
   };
+
+  const tabsOf = (workspaceId: string) => get().workspaceUi[workspaceId] ?? EMPTY_WORKSPACE_UI;
 
   /** Patch one workspace's state; a no-op patch writes nothing. */
   const patchWorkspace = (workspaceId: string, patch: Partial<WorkspaceUiState>) => {
@@ -224,7 +241,34 @@ export function workspaceDockSlice(ctx: StoreContext): Pick<AppStore, DockSliceK
     },
 
     setWorkspaceSelectedFile(workspaceId, path) {
-      patchWorkspace(workspaceId, { selectedFile: path });
+      const tabs = tabsOf(workspaceId);
+      if (path === null) {
+        const active = tabs.selectedFile;
+        if (active !== null) patchWorkspace(workspaceId, withFilesClosed(tabs, (p) => p === active));
+        return;
+      }
+      patchWorkspace(workspaceId, withFileOpened(tabs, path, true));
+    },
+
+    openWorkspaceFile(workspaceId, path, pin) {
+      patchWorkspace(workspaceId, withFileOpened(tabsOf(workspaceId), path, pin));
+    },
+
+    pinWorkspaceFile(workspaceId, path) {
+      patchWorkspace(workspaceId, withFilePinned(tabsOf(workspaceId), path));
+    },
+
+    closeWorkspaceFiles(workspaceId, paths) {
+      const set = new Set(paths);
+      patchWorkspace(workspaceId, withFilesClosed(tabsOf(workspaceId), (p) => set.has(p)));
+    },
+
+    moveWorkspaceFiles(workspaceId, from, to) {
+      patchWorkspace(workspaceId, withFilesMoved(tabsOf(workspaceId), from, to));
+    },
+
+    removeWorkspaceFiles(workspaceId, root) {
+      patchWorkspace(workspaceId, withFilesRemoved(tabsOf(workspaceId), root));
     },
 
     setWorkspaceGitSelection(workspaceId, selection) {

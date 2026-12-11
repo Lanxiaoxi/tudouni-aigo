@@ -1374,7 +1374,20 @@ export interface AppStore {
   /* ---- Workspace Dock: per workspace (all take the id from `workspaceIdFor`) ---- */
   /** Open (`true`), close (`false`) or toggle (omitted) one directory. */
   toggleWorkspaceDir(workspaceId: string, path: string, open?: boolean): void;
+  /** Show `path` as a pinned tab (a jump from elsewhere: Git, a deliverable);
+   *  `null` closes the active tab. */
   setWorkspaceSelectedFile(workspaceId: string, path: string | null): void;
+  /** Open a file in the Explorer's tabs: `pin: false` is the single-click
+   *  preview tab that the next single-click replaces. */
+  openWorkspaceFile(workspaceId: string, path: string, pin: boolean): void;
+  /** Keep the preview tab `path` (a double-click, an edit). */
+  pinWorkspaceFile(workspaceId: string, path: string): void;
+  /** Close these tabs. */
+  closeWorkspaceFiles(workspaceId: string, paths: readonly string[]): void;
+  /** A rename in the tree: tabs under `from` follow it to `to`. */
+  moveWorkspaceFiles(workspaceId: string, from: string, to: string): void;
+  /** A delete in the tree: tabs under `root` close. */
+  removeWorkspaceFiles(workspaceId: string, root: string): void;
   setWorkspaceGitSelection(workspaceId: string, selection: GitSelection | null): void;
   setWorkspaceActiveTerminal(workspaceId: string, terminalId: string | null): void;
   setWorkspaceSearch(workspaceId: string, query: string): void;

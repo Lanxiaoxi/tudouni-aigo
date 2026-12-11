@@ -96,7 +96,9 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
   const cache = useWorkspaceCache(id);
   const data = useDataState(cache);
   const toggleDir = useApp((s) => s.toggleWorkspaceDir);
-  const setSelectedFile = useApp((s) => s.setWorkspaceSelectedFile);
+  const openFile = useApp((s) => s.openWorkspaceFile);
+  const moveFiles = useApp((s) => s.moveWorkspaceFiles);
+  const removeFiles = useApp((s) => s.removeWorkspaceFiles);
   const setGitSelection = useApp((s) => s.setWorkspaceGitSelection);
   const setSearchPref = useApp((s) => s.setWorkspaceSearch);
   const setDockPane = useApp((s) => s.setDockPane);
@@ -134,7 +136,7 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
         toggleDir(id, entry.path, true);
       } else {
         requestEdit(id, entry.path);
-        selectFile(entry.path);
+        selectFile(entry.path, true);
       }
       setFocused(entry.path);
     } else if (action.type === 'rename') {
@@ -154,15 +156,15 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
           toggleDir(id, moved, true);
         }
       }
-      const selected = ui.selectedFile === null ? null : remapPath(ui.selectedFile, action.path, entry.path);
-      if (selected !== null) setSelectedFile(id, selected);
+      // Open tabs under the old name follow it.
+      moveFiles(id, action.path, entry.path);
       void cache?.ensureDir(parentOf(action.path), true);
       void cache?.ensureDir(parentOf(entry.path), true);
       setFocused(entry.path);
     } else {
       await client.fsDelete(action.path);
       dropDraftsUnder(id, action.path);
-      if (ui.selectedFile !== null && isSameOrUnder(ui.selectedFile, action.path)) setSelectedFile(id, null);
+      removeFiles(id, action.path);
       for (const dir of ui.expandedDirs) if (isSameOrUnder(dir, action.path)) toggleDir(id, dir, false);
       void cache?.ensureDir(parentOf(action.path), true);
     }
@@ -372,14 +374,16 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
     for (const dir of ancestorsOf(path)) toggleDir(id, dir, true);
   }
 
-  function selectFile(path: string) {
+  /** `pin: false` is a single click: it opens the transient preview tab, which
+   *  the next single click replaces. A double click or a new file keeps it. */
+  function selectFile(path: string, pin = false) {
     // Choosing for the composer: hand the file over and leave the Explorer as it
     // was (the selection stays where the person had it).
     if (finishDockPick() === 'attach') {
       attachWorkspaceFile(path);
       return;
     }
-    setSelectedFile(id, path);
+    openFile(id, path, pin);
     if (columns === 'single') setDockPane('viewer');
   }
 
@@ -739,6 +743,10 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
               onActivate={() => {
                 if (!dragJustEnded()) activate(row);
               }}
+              onPin={() => {
+                // The click before it already opened the preview tab.
+                if (row.kind !== 'dir' && dockPick === null) openFile(id, row.path, true);
+              }}
               onMenu={(x, y) => openMenuAt(row, x, y)}
               onFocusRow={() => setFocused(row.path)}
             />
@@ -787,11 +795,13 @@ interface TreeItemProps {
   changed: boolean;
   setSize: number;
   onActivate: () => void;
+  /** A double click: keep the file's tab open. */
+  onPin: () => void;
   onMenu: (x: number, y: number) => void;
   onFocusRow: () => void;
 }
 
-function TreeItem({ row, inSearch, selected, dropping, focusable, letter, changed, onActivate, onMenu, onFocusRow }: TreeItemProps) {
+function TreeItem({ row, inSearch, selected, dropping, focusable, letter, changed, onActivate, onPin, onMenu, onFocusRow }: TreeItemProps) {
   const t = useT();
   const isDir = row.kind === 'dir';
   const parent = inSearch ? row.path.slice(0, Math.max(0, row.path.length - row.name.length - 1)) : '';
@@ -819,6 +829,7 @@ function TreeItem({ row, inSearch, selected, dropping, focusable, letter, change
       className={`dock-tree-row${selected ? ' is-selected' : ''}${dropping ? ' is-drop-target' : ''}${row.hidden ? ' is-hidden-file' : ''}`}
       style={{ paddingLeft: 8 + row.depth * INDENT_PX }}
       onClick={onActivate}
+      onDoubleClick={onPin}
       onFocus={onFocusRow}
       onContextMenu={onContextMenu}
       onPointerDown={onPointerDown}

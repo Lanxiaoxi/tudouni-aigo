@@ -11,6 +11,8 @@
  * when wrong, and the store slice and the tests then share one implementation.
  */
 
+import { isSameOrUnder, remapPath } from './editModel';
+
 /** The upper half's two modes; the terminal is not one of them (§2.3). */
 export type DockMode = 'explorer' | 'git';
 
@@ -36,8 +38,14 @@ export interface GitSelection {
 export interface WorkspaceUiState {
   /** Workspace-relative paths of the directories that are open. */
   expandedDirs: readonly string[];
-  /** The file the Explorer's viewer shows. */
+  /** The file the Explorer's viewer shows: the active tab, always one of
+   *  `openFiles` (or `null` when no tab is open). */
   selectedFile: string | null;
+  /** The Explorer's tabs, left to right. */
+  openFiles: readonly string[];
+  /** The one transient ("preview") tab, which the next single-click replaces;
+   *  `null` when every tab is pinned. Always one of `openFiles`. */
+  previewFile: string | null;
   /** The change the Git viewer shows, and which diff of it. */
   gitSelection: GitSelection | null;
   /** The terminal the Dock's tab strip had focused. May name a terminal that no
@@ -51,10 +59,15 @@ export interface WorkspaceUiState {
 export const EMPTY_WORKSPACE_UI: WorkspaceUiState = Object.freeze({
   expandedDirs: Object.freeze([]) as readonly string[],
   selectedFile: null,
+  openFiles: Object.freeze([]) as readonly string[],
+  previewFile: null,
   gitSelection: null,
   activeTerminalId: null,
   searchQuery: '',
 });
+
+/** The most tabs one workspace keeps; opening past it closes the oldest. */
+export const MAX_OPEN_FILES = 30;
 
 /** How many workspaces' UI state is remembered; the least recently touched go first. */
 export const MAX_REMEMBERED_WORKSPACES = 48;
@@ -85,9 +98,14 @@ export function sanitizeWorkspaceUi(raw: unknown): WorkspaceUiState {
       git = { path, source: g.source as GitDiffSource };
     }
   }
+  const tabs = normaliseTabs(
+    Array.isArray(r.openFiles) ? r.openFiles.filter((f): f is string => typeof f === 'string' && f !== '') : [],
+    stringOrNull(r.selectedFile),
+    stringOrNull(r.previewFile),
+  );
   return {
     expandedDirs: dirs,
-    selectedFile: stringOrNull(r.selectedFile),
+    ...tabs,
     gitSelection: git,
     activeTerminalId: stringOrNull(r.activeTerminalId),
     searchQuery: typeof r.searchQuery === 'string' ? r.searchQuery : '',
@@ -107,6 +125,9 @@ export function sanitizeWorkspaceUiMap(raw: unknown): Record<string, WorkspaceUi
 function sameState(a: WorkspaceUiState, b: WorkspaceUiState): boolean {
   return (
     a.selectedFile === b.selectedFile &&
+    a.previewFile === b.previewFile &&
+    a.openFiles.length === b.openFiles.length &&
+    a.openFiles.every((f, i) => f === b.openFiles[i]) &&
     a.activeTerminalId === b.activeTerminalId &&
     a.searchQuery === b.searchQuery &&
     a.gitSelection?.path === b.gitSelection?.path &&
@@ -139,6 +160,92 @@ export function withWorkspaceUi(
   const ids = Object.keys(next);
   for (const id of ids.slice(0, Math.max(0, ids.length - MAX_REMEMBERED_WORKSPACES))) delete next[id];
   return next;
+}
+
+/* ---------------- the Explorer's tabs ---------------- */
+
+type Tabs = Pick<WorkspaceUiState, 'openFiles' | 'selectedFile' | 'previewFile'>;
+
+/**
+ * Bring three stored fields back into agreement: no duplicates, at most
+ * `MAX_OPEN_FILES`, the active file is a tab (a record from before tabs only
+ * has `selectedFile`, which becomes the one tab), a tab is active whenever
+ * there is one, and the preview tab is a real tab.
+ */
+export function normaliseTabs(open: readonly string[], selected: string | null, preview: string | null): Tabs {
+  let files = [...new Set(open)];
+  if (selected !== null && !files.includes(selected)) files.push(selected);
+  if (files.length > MAX_OPEN_FILES) {
+    // Keep the active one; drop the oldest of the rest.
+    const rest = files.filter((f) => f !== selected);
+    const keep = new Set(rest.slice(rest.length - (MAX_OPEN_FILES - (selected === null ? 0 : 1))));
+    files = files.filter((f) => f === selected || keep.has(f));
+  }
+  return {
+    openFiles: files,
+    selectedFile: selected ?? files[0] ?? null,
+    previewFile: preview !== null && files.includes(preview) ? preview : null,
+  };
+}
+
+/**
+ * Open `path` as the active tab. An already-open file is only activated (and
+ * pinned when `pin`). Otherwise an unpinned open **replaces** the current
+ * preview tab in its slot — single-clicking down a tree does not pile up tabs —
+ * and a pinned one is inserted after the active tab.
+ */
+export function withFileOpened(tabs: Tabs, path: string, pin: boolean): Tabs {
+  const { openFiles, selectedFile, previewFile } = tabs;
+  if (openFiles.includes(path)) {
+    return normaliseTabs(openFiles, path, pin && previewFile === path ? null : previewFile);
+  }
+  let files: string[];
+  if (!pin && previewFile !== null) {
+    files = openFiles.map((f) => (f === previewFile ? path : f));
+  } else {
+    files = [...openFiles];
+    const at = selectedFile === null ? -1 : files.indexOf(selectedFile);
+    files.splice(at < 0 ? files.length : at + 1, 0, path);
+  }
+  return normaliseTabs(files, path, pin ? previewFile : path);
+}
+
+/** Turn the preview tab `path` into an ordinary one (a no-op for others). */
+export function withFilePinned(tabs: Tabs, path: string): Tabs {
+  return tabs.previewFile === path ? { ...tabs, previewFile: null } : tabs;
+}
+
+/** Close the tabs `which` picks; the active one, if closed, hands over to its
+ *  right-hand neighbour (the left one at the end of the strip). */
+export function withFilesClosed(tabs: Tabs, which: (path: string) => boolean): Tabs {
+  const { openFiles, selectedFile, previewFile } = tabs;
+  const files = openFiles.filter((f) => !which(f));
+  if (files.length === openFiles.length) return tabs;
+  let selected = selectedFile;
+  if (selected !== null && which(selected)) {
+    selected = null;
+    const at = openFiles.indexOf(selectedFile as string);
+    for (let i = at + 1; i < openFiles.length && selected === null; i++) if (!which(openFiles[i]!)) selected = openFiles[i]!;
+    for (let i = at - 1; i >= 0 && selected === null; i--) if (!which(openFiles[i]!)) selected = openFiles[i]!;
+  }
+  return normaliseTabs(files, selected, previewFile !== null && which(previewFile) ? null : previewFile);
+}
+
+/** Every tab under `from` follows a rename to `to`. */
+export function withFilesMoved(tabs: Tabs, from: string, to: string): Tabs {
+  const move = (p: string) => remapPath(p, from, to) ?? p;
+  const files = tabs.openFiles.map(move);
+  if (files.every((f, i) => f === tabs.openFiles[i])) return tabs;
+  return normaliseTabs(
+    files,
+    tabs.selectedFile === null ? null : move(tabs.selectedFile),
+    tabs.previewFile === null ? null : move(tabs.previewFile),
+  );
+}
+
+/** Close every tab that is `root` or inside it (a delete). */
+export function withFilesRemoved(tabs: Tabs, root: string): Tabs {
+  return withFilesClosed(tabs, (p) => isSameOrUnder(p, root));
 }
 
 /** The directory list with `path` opened or closed (toggled when `open` is omitted). */

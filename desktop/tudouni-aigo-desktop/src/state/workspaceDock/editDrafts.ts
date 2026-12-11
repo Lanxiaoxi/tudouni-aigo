@@ -44,10 +44,28 @@ export function getDraft(workspaceId: string, path: string): Draft | null {
 
 export function setDraft(workspaceId: string, path: string, draft: Draft): void {
   drafts.set(keyOf(workspaceId, path), draft);
+  notifyChanged();
 }
 
 export function dropDraft(workspaceId: string, path: string): void {
-  drafts.delete(keyOf(workspaceId, path));
+  if (drafts.delete(keyOf(workspaceId, path))) notifyChanged();
+}
+
+/* The tab strip marks tabs with a kept draft. Drafts live outside the store,
+ * and are filed as an editor unmounts — after the strip has already rendered
+ * for the tab switch that caused it — so the strip subscribes. Kept apart from
+ * `onDraftPathsChanged`, whose listeners act on moves and deletes. */
+const changeListeners = new Set<() => void>();
+
+export function onDraftsChanged(cb: () => void): () => void {
+  changeListeners.add(cb);
+  return () => {
+    changeListeners.delete(cb);
+  };
+}
+
+function notifyChanged(): void {
+  for (const cb of [...changeListeners]) cb();
 }
 
 /** `from` (a file or a folder) was renamed to `to`. */
@@ -61,6 +79,7 @@ export function moveDrafts(workspaceId: string, from: string, to: string): void 
     drafts.set(keyOf(ws, next), draft);
   }
   emit({ type: 'moved', workspaceId, from, to });
+  notifyChanged();
 }
 
 /** `path` (a file or a folder) was deleted. */
@@ -74,6 +93,7 @@ export function dropDraftsUnder(workspaceId: string, path: string): void {
     if (ws === workspaceId && isSameOrUnder(p, path)) editRequests.delete(key);
   }
   emit({ type: 'deleted', workspaceId, path });
+  notifyChanged();
 }
 
 export function onDraftPathsChanged(cb: (change: DraftPathChange) => void): () => void {
@@ -101,5 +121,6 @@ export function takeEditRequest(workspaceId: string, path: string): boolean {
 export function resetDraftsForTests(): void {
   drafts.clear();
   listeners.clear();
+  changeListeners.clear();
   editRequests.clear();
 }
