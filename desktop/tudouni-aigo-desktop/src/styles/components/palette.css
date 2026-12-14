@@ -208,10 +208,14 @@
   min-height: 0;
 }
 
-/* The sidebar's add-workspace menu only carries two short labels; the
-   shared 240px width reads as a menu with more room than it uses. */
+/* The sidebar's add-workspace menu carries a few short labels; the shared
+   240px width reads as more room than it uses. A fixed 120px clipped longer
+   translations ("Saved hosts…") to an ellipsis, so size to the widest label
+   instead, bounded so a very long translation still truncates. */
 .lb-plus-menu {
-  width: 120px;
+  width: max-content;
+  min-width: 120px;
+  max-width: 240px;
 }
 
 .plus-menu-list {
