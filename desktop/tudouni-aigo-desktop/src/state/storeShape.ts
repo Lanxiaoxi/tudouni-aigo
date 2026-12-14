@@ -1148,6 +1148,23 @@ export interface AppStore {
   /** Retry a session that failed to start, in the same workspace. */
   retrySession(key: string): Promise<void>;
   /**
+   * Bring a **remote** session back after its connection dropped, into the same
+   * conversation.
+   *
+   * `retrySession` is for a session that never started, so it dials a brand-new
+   * conversation. A dropped one has a transcript on the host, and the person
+   * wants that one back: the old row is retired and the same host is dialed with
+   * the old session id (`--session <id>`). With no id (the drop came before the
+   * handshake) it degrades to a fresh conversation in the same place.
+   *
+   * The workspace's Dock host is nudged too, because it rides the same SSH link
+   * and went down with it; that part only touches a host client that already
+   * exists, so it never starts a host nobody asked for. A local session, or a
+   * key with no bucket, is ignored, and a second call for a key whose
+   * reconnect is still in flight is ignored as well.
+   */
+  reconnectRemoteSession(key: string): Promise<void>;
+  /**
    * Retry whatever the full-screen start-up screen is about.
    *
    * Two cases, and both reach that screen. A **window-level** refusal (no binary,

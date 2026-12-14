@@ -1000,6 +1000,12 @@
   cursor: not-allowed;
 }
 
+.dock-menu-sep {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--border);
+}
+
 /* ---------------- dragging a file toward the composer ---------------- */
 .dock-drag-ghost {
   position: fixed;

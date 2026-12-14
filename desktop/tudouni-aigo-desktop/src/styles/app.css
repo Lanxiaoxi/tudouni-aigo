@@ -2271,3 +2271,46 @@
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* ---------------- 远程连接中断条 ---------------- */
+/* A strip above the transcript, not a panel that replaces it: the conversation
+   is still readable after the link drops. Warning tones rather than
+   destructive, because reconnecting resumes the same session. */
+.conn-lost {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+  background: var(--warning-subtle);
+  color: var(--warning-text);
+  border-bottom: 1px solid var(--warning-border);
+}
+
+.conn-lost .conn-lost-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.conn-lost .conn-lost-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-compact);
+  font-weight: 600;
+}
+
+.conn-lost .conn-lost-action {
+  flex: none;
+}
+
+.conn-lost .conn-lost-reason {
+  font-size: var(--text-caption);
+  line-height: var(--leading-code);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.conn-lost .conn-lost-note {
+  font-size: var(--text-caption);
+}

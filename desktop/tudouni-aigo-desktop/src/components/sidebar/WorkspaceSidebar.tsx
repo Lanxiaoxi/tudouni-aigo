@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSlidingHighlight } from '@/hooks/useSlidingHighlight';
 import {
   closeWorkspaceResources,
@@ -8,7 +8,7 @@ import {
 import { CloseWorkspaceConfirm, type PendingWorkspaceClose } from '@/components/dock/CloseWorkspaceConfirm';
 import { workspaceIdOf } from '@/workspaceHost';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Download, FolderPlus, Folder, MessageSquare, Network, Pencil, Plus, Search, Server, RefreshCw, Star, Trash2, Wrench, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Copy, Download, FolderOpen, FolderPlus, Folder, MessageSquare, Network, Pencil, Plus, Search, Server, RefreshCw, Star, Trash2, Unplug, Wrench, X } from 'lucide-react';
 import { ContextMenu, type MenuItem } from '@/components/dock/ContextMenu';
 import { SESSION_META_MIN_PROTOCOL } from '@/protocol/types';
 import { SESSION_TITLE_MAX } from '@/state/slices/modals';
@@ -29,7 +29,17 @@ import {
 } from '@/state/store';
 import { SessionDot } from '@/components/sidebar/SessionDot';
 import { useT } from '@/i18n/useT';
-import { checkWorkspace, chooseWorkspaceDirectory, searchSessions, type SessionSearchHit } from '@/runtime/tauri';
+import { checkWorkspace, chooseWorkspaceDirectory, isHosted, revealLocalFile, searchSessions, type SessionSearchHit } from '@/runtime/tauri';
+import { copyText } from '@/utils/clipboard';
+import {
+  isLostPhase,
+  localMenuEntries,
+  parseRemoteRowFacts,
+  remoteMenuEntries,
+  remoteRowFactsKey,
+  type WorkspaceMenuEntry,
+  type WorkspaceMenuWhy,
+} from '@/components/sidebar/workspaceMenu';
 import { Count, EmptyState, Tip } from '@/components/ui/kit';
 // The drawer's destinations and its body come from the shared source: the
 // rail's foot and the floating dock (`WorkbenchDock`, drawn when the rail is
@@ -592,6 +602,80 @@ export function WorkspaceSidebar() {
    */
   const blockedByBoard = blocked || boardOpen;
 
+  /* ---- the workspace row's context menu ----
+     One state for both row kinds: only one menu is ever open, and a remote
+     row is named by its entry id while a local one is named by its path. */
+  const detachSession = useApp((s) => s.detachSession);
+  const reconnectRemoteSession = useApp((s) => s.reconnectRemoteSession);
+  const connectRemoteWorkspace = useApp((s) => s.connectRemoteWorkspace);
+  const [workspaceMenu, setWorkspaceMenu] = useState<
+    { kind: 'local'; path: string; x: number; y: number } | { kind: 'remote'; id: string; x: number; y: number } | null
+  >(null);
+  /** The menu's "remove" item has been pressed once. Lives with the menu, so
+   *  closing it by any route disarms it (same rule as the session menu). */
+  const [menuForgetArmed, setMenuForgetArmed] = useState(false);
+  function closeWorkspaceMenu() {
+    setWorkspaceMenu(null);
+    setMenuForgetArmed(false);
+  }
+  // Which session of each remote workspace is lost / live, as a compact string
+  // for the same identity reason as the rail's other selectors.
+  const remoteFactsKey = useApp(remoteRowFactsKey);
+  const remoteFacts = useMemo(() => parseRemoteRowFacts(remoteFactsKey), [remoteFactsKey]);
+  // The row a menu was opened on can leave the list under it (removed from
+  // another window); a menu for a row that is gone would act on nothing.
+  const menuTargetGone =
+    workspaceMenu !== null &&
+    workspaceMenu.kind === 'remote' &&
+    !remoteWorkspaces.some((entry) => entry.id === workspaceMenu.id);
+  useEffect(() => {
+    if (menuTargetGone) closeWorkspaceMenu();
+  }, [menuTargetGone]);
+  /** Opens the menu where the pointer is. `blocked` keeps it shut under a
+   *  modal: every item would be inert anyway. */
+  function openWorkspaceMenu(
+    target: { kind: 'local'; path: string } | { kind: 'remote'; id: string },
+    x: number,
+    y: number,
+  ) {
+    if (blocked) return;
+    setMenuForgetArmed(false);
+    setWorkspaceMenu({ ...target, x, y });
+  }
+  /** Shift+F10 and the Menu key open it at the row, the way the Dock's rows do. */
+  function onWorkspaceRowKeyDown(
+    e: React.KeyboardEvent<HTMLDivElement>,
+    target: { kind: 'local'; path: string } | { kind: 'remote'; id: string },
+  ) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+    e.preventDefault();
+    const box = e.currentTarget.getBoundingClientRect();
+    openWorkspaceMenu(target, box.left + 24, box.bottom - 4);
+  }
+  const menuWhy = (why: WorkspaceMenuWhy | null): string | undefined => {
+    if (why === 'turnRunning') return t('lb.menu.disconnectBusy');
+    if (why === 'boardOrDialog') return t('lb.menu.newSessionWhy');
+    if (why === 'installUnavailable') return t('lb.menu.installWhy');
+    return undefined;
+  };
+  function toMenuItem(
+    item: WorkspaceMenuEntry,
+    spec: { label: string; icon: ReactNode; onSelect: () => void; danger?: boolean; keepOpen?: boolean },
+  ): MenuItem {
+    return {
+      id: item.id,
+      label: spec.label,
+      icon: spec.icon,
+      disabled: item.disabled,
+      title: item.disabled ? menuWhy(item.why) : undefined,
+      separatorBefore: item.separatorBefore,
+      ...(spec.danger === true ? { danger: true } : {}),
+      ...(spec.keepOpen === true ? { keepOpen: true } : {}),
+      onSelect: spec.onSelect,
+    };
+  }
+
   async function onAddLocal() {
     if (blocked) return;
     const picked = await chooseWorkspaceDirectory();
@@ -727,14 +811,27 @@ export function WorkspaceSidebar() {
                     key={path}
                     className={`lb-row${isCurrent ? ' is-current' : ''}`}
                     title={path}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      openWorkspaceMenu({ kind: 'local', path }, e.clientX, e.clientY);
+                    }}
+                    onKeyDown={(e) => onWorkspaceRowKeyDown(e, { kind: 'local', path })}
                   >
                     <Folder size={13} className="lb-row-icon" />
+                    {/* `aria-disabled` rather than `disabled`: Chromium does not
+                        deliver mouse events from a disabled button to its
+                        parent, so the current row (always inert) could never
+                        be right-clicked for its menu. The guard in `onClick`
+                        keeps it just as inert. */}
                     <button
                       type="button"
                       className="lb-row-main"
-                      disabled={blocked || isCurrent}
+                      aria-disabled={blocked || isCurrent}
                       aria-current={isCurrent ? 'true' : undefined}
-                      onClick={() => void enterWorkspace(path)}
+                      onClick={() => {
+                        if (blocked || isCurrent) return;
+                        void enterWorkspace(path);
+                      }}
                     >
                       <span className="lb-row-name">{baseName(path)}</span>
                       {/* The count of sessions in this workspace that want a
@@ -815,7 +912,17 @@ export function WorkspaceSidebar() {
                 // on screen — §5.1 of the design: connection state belongs to
                 // the session, not to the saved entry, so a *bookmark* that is
                 // not currently open has no phase to show at all.
-                const connection = isCurrent ? rt?.connection ?? null : null;
+                // A session of this row that lost its link is shown on a row
+                // that is *not* on screen too: the person is probably looking
+                // at another workspace, and this is the only place that says
+                // the other one went away.
+                const facts = remoteFacts.get(entry.id) ?? null;
+                const connection = isCurrent ? rt?.connection ?? null : facts?.lost ?? null;
+                const lostKey = isCurrent
+                  ? connection !== null && isLostPhase(connection.phase)
+                    ? activeKey
+                    : null
+                  : facts?.lostKey ?? null;
                 const install = installStatus[entry.id] ?? null;
                 const installing = install !== null && install.stage !== 'done';
                 const remoteForgetArmed = armedForget === `remote:${entry.id}`;
@@ -824,14 +931,24 @@ export function WorkspaceSidebar() {
                     key={entry.id}
                     className={`lb-row${isCurrent ? ' is-current' : ''}`}
                     title={host ? `${host.user}@${host.host}:${host.port} — ${entry.remotePath}` : entry.remotePath}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      openWorkspaceMenu({ kind: 'remote', id: entry.id }, e.clientX, e.clientY);
+                    }}
+                    onKeyDown={(e) => onWorkspaceRowKeyDown(e, { kind: 'remote', id: entry.id })}
                   >
                     <Server size={13} className="lb-row-icon" />
+                    {/* `aria-disabled` for the same reason as the local row:
+                        a disabled button swallows the right-click. */}
                     <button
                       type="button"
                       className="lb-row-main"
-                      disabled={blocked || isCurrent}
+                      aria-disabled={blocked || isCurrent}
                       aria-current={isCurrent ? 'true' : undefined}
-                      onClick={() => void enterRemoteWorkspace(entry.id)}
+                      onClick={() => {
+                        if (blocked || isCurrent) return;
+                        void enterRemoteWorkspace(entry.id);
+                      }}
                     >
                       {/* Name and "Remote" tag share a wrapping cell so the
                           tag is the first thing to go when the rail narrows:
@@ -874,6 +991,24 @@ export function WorkspaceSidebar() {
                         row does not advertise a hidden button. Once an install
                         has written a path back, it returns to the hover-only
                         rule the rest of the list uses. */}
+                    {/* The way back after a dropped link. It cannot be inside the
+                        main button (that already holds the badge, and a button
+                        may not nest one), so it sits at the row's end, and it is
+                        always visible: the state it answers is not one a person
+                        should have to hover to discover. */}
+                    {lostKey !== null ? (
+                      <Tip label={t('lb.remote.reconnect')}>
+                        <button
+                          type="button"
+                          className="lb-icon lb-row-action is-always-visible"
+                          aria-label={t('lb.menu.reconnect')}
+                          disabled={blocked}
+                          onClick={() => void reconnectRemoteSession(lostKey)}
+                        >
+                          <RefreshCw size={12} />
+                        </button>
+                      </Tip>
+                    ) : null}
                     <Tip label={t('lb.remote.install')}>
                       <button
                         type="button"
@@ -982,6 +1117,186 @@ export function WorkspaceSidebar() {
                   label={t('lb.sessionMenu')}
                   items={items}
                   onClose={closeSessionMenu}
+                />
+              );
+            })()
+          : null}
+        {/* The workspace row's context menu: an increment over the row's own
+            hover buttons, which stay. What it offers is decided in
+            `workspaceMenu.ts`; this only gives each entry its words and act. */}
+        {workspaceMenu !== null && workspaceMenu.kind === 'local'
+          ? (() => {
+              const path = workspaceMenu.path;
+              const isCurrent = currentWorkspace !== '' && samePath(currentWorkspace, path);
+              const bookmarked = workspaces.some((p) => samePath(p, path));
+              const entries = localMenuEntries({
+                isCurrent,
+                blocked,
+                blockedByBoard,
+                bookmarked,
+                canReveal: isHosted(),
+              });
+              const items = entries.map((item): MenuItem => {
+                switch (item.id) {
+                  case 'open':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.open'),
+                      icon: <Folder size={13} />,
+                      onSelect: () => void enterWorkspace(path),
+                    });
+                  case 'newSession':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.newSession'),
+                      icon: <Plus size={13} />,
+                      // The path is named explicitly: a bare `openSession(null)`
+                      // means "here" and would open in the workspace on screen.
+                      onSelect: () => void openSession(null, path),
+                    });
+                  case 'reveal':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.reveal'),
+                      icon: <FolderOpen size={13} />,
+                      onSelect: () => void revealLocalFile(path),
+                    });
+                  case 'copyPath':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.copyPath'),
+                      icon: <Copy size={13} />,
+                      onSelect: () => void copyText(path),
+                    });
+                  case 'addToList':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.addToList'),
+                      icon: <Plus size={13} />,
+                      onSelect: () => addWorkspace(path),
+                    });
+                  default:
+                    // 'remove': one id for both states, so the same button (and
+                    // its focus) turns into the confirmation.
+                    return toMenuItem(item, {
+                      label: menuForgetArmed ? t('lb.menu.removeConfirm') : t('lb.menu.remove'),
+                      icon: menuForgetArmed ? <X size={13} /> : <Trash2 size={13} />,
+                      danger: menuForgetArmed,
+                      keepOpen: !menuForgetArmed,
+                      onSelect: () => {
+                        if (!menuForgetArmed) setMenuForgetArmed(true);
+                        else removeWithResources(baseName(path), workspaceIdOf(path, null), () => removeWorkspace(path));
+                      },
+                    });
+                }
+              });
+              return (
+                <ContextMenu
+                  x={workspaceMenu.x}
+                  y={workspaceMenu.y}
+                  label={t('lb.workspaceMenu')}
+                  items={items}
+                  onClose={closeWorkspaceMenu}
+                />
+              );
+            })()
+          : null}
+        {workspaceMenu !== null && workspaceMenu.kind === 'remote' && !menuTargetGone
+          ? (() => {
+              const entry = remoteWorkspaces.find((item) => item.id === workspaceMenu.id);
+              if (entry === undefined) return null;
+              const host = sshHosts.find((h) => h.id === entry.hostId);
+              const isCurrent = currentRemoteWorkspaceId === entry.id;
+              const facts = remoteFacts.get(entry.id) ?? null;
+              const install = installStatus[entry.id] ?? null;
+              const lostKey = isCurrent
+                ? rt !== null && isLostPhase(rt.connection.phase)
+                  ? activeKey
+                  : null
+                : facts?.lostKey ?? null;
+              const entries = remoteMenuEntries({
+                isCurrent,
+                blocked,
+                blockedByBoard,
+                hasLost: lostKey !== null,
+                hasReady: facts?.readyKey != null,
+                readyBusy: facts?.readyBusy ?? false,
+                installing: install !== null && install.stage !== 'done',
+                hasHost: host !== undefined,
+              });
+              const items = entries.map((item): MenuItem => {
+                switch (item.id) {
+                  case 'reconnect':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.reconnect'),
+                      icon: <RefreshCw size={13} />,
+                      onSelect: () => {
+                        if (lostKey !== null) void reconnectRemoteSession(lostKey);
+                      },
+                    });
+                  case 'disconnect':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.disconnect'),
+                      icon: <Unplug size={13} />,
+                      onSelect: () => {
+                        if (facts?.readyKey != null) void detachSession(facts.readyKey);
+                      },
+                    });
+                  case 'open':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.open'),
+                      icon: <Server size={13} />,
+                      onSelect: () => void enterRemoteWorkspace(entry.id),
+                    });
+                  case 'newSession':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.newSession'),
+                      icon: <Plus size={13} />,
+                      onSelect: () => void connectRemoteWorkspace(entry.id, { forceNew: true }),
+                    });
+                  case 'install':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.install'),
+                      icon: <Download size={13} />,
+                      onSelect: () => void installRemoteWorkspace(entry.id),
+                    });
+                  case 'manageHosts':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.manageHosts'),
+                      icon: <Network size={13} />,
+                      // The dialog lists every host and cannot be aimed at one.
+                      onSelect: () => setHostsOpen(true),
+                    });
+                  case 'copySsh':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.copySsh'),
+                      icon: <Copy size={13} />,
+                      onSelect: () => {
+                        if (host !== undefined) void copyText(`${host.user}@${host.host}:${host.port}`);
+                      },
+                    });
+                  case 'copyRemotePath':
+                    return toMenuItem(item, {
+                      label: t('lb.menu.copyRemotePath'),
+                      icon: <Copy size={13} />,
+                      onSelect: () => void copyText(entry.remotePath),
+                    });
+                  default:
+                    // 'remove', two presses like the row's own button.
+                    return toMenuItem(item, {
+                      label: menuForgetArmed ? t('lb.menu.removeConfirm') : t('lb.menu.remove'),
+                      icon: menuForgetArmed ? <X size={13} /> : <Trash2 size={13} />,
+                      danger: menuForgetArmed,
+                      keepOpen: !menuForgetArmed,
+                      onSelect: () => {
+                        if (!menuForgetArmed) setMenuForgetArmed(true);
+                        else removeWithResources(entry.label, entry.id, () => removeRemoteWorkspace(entry.id));
+                      },
+                    });
+                }
+              });
+              return (
+                <ContextMenu
+                  x={workspaceMenu.x}
+                  y={workspaceMenu.y}
+                  label={t('lb.workspaceMenu')}
+                  items={items}
+                  onClose={closeWorkspaceMenu}
                 />
               );
             })()

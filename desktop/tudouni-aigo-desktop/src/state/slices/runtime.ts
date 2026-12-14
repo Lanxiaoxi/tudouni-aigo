@@ -23,6 +23,8 @@ import { runtimeOf } from '../appView';
 import { savedSessionsKey } from '../savedSessionsKey';
 import { applyStateSnapshot, lookupToolFacts } from '../runtimeLanding';
 import { landTicketExit, landTicketInit, landTicketNote, landTicketReport, landTicketTurnEnd } from '../ticketLanding';
+import { remoteHostTarget } from '@/workspaceHost/target';
+import { workspaceHosts } from '@/workspaceHost/registry';
 
 /**
  * The text a refine report has already delivered, for candidate extraction.
@@ -50,8 +52,12 @@ function refineReportText(entries: Entry[]): string {
     .join('\n');
 }
 
-export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNotesRead' | 'setRuntimeInfo' | 'setNotifyEnabled' | 'setStreamSmoothing' | 'setSuggestionsEnabled' | 'setPromptCompletionEnabled' | 'setStreamPaces' | 'setClosePolicy' | 'setUiLang' | 'setTextSize' | 'setStartupProblem' | 'setStartupNotice' | 'rememberWorkspace' | 'rememberRemoteWorkspace' | 'rememberModel' | 'pushStderr' | 'countDrop' | 'setSessionProblem' | 'retrySession' | 'retryStartup' | 'quit' | 'applyRuntimeMessage'> {
+export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNotesRead' | 'setRuntimeInfo' | 'setNotifyEnabled' | 'setStreamSmoothing' | 'setSuggestionsEnabled' | 'setPromptCompletionEnabled' | 'setStreamPaces' | 'setClosePolicy' | 'setUiLang' | 'setTextSize' | 'setStartupProblem' | 'setStartupNotice' | 'rememberWorkspace' | 'rememberRemoteWorkspace' | 'rememberModel' | 'pushStderr' | 'countDrop' | 'setSessionProblem' | 'retrySession' | 'reconnectRemoteSession' | 'retryStartup' | 'quit' | 'applyRuntimeMessage'> {
   const { set, get, patch, patchWith, noteSavedSessions, markSavedSessionsPending, activeKeyForSend } = ctx;
+  // Keys whose reconnect is in flight. A double press (or the banner and the
+  // rail button together) would otherwise dial the same host twice, and the
+  // second child would try to resume a session the first one already holds.
+  const reconnecting = new Set<string>();
   return {
     send(msg) {
       const key = activeKeyForSend();
@@ -244,6 +250,37 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
         ericai: launch.ericai,
         ...(launch.maxSteps === null ? {} : { maxSteps: launch.maxSteps }),
       });
+    },
+
+    async reconnectRemoteSession(key) {
+      const current = runtimeOf(get(), key);
+      if (!current || current.remoteWorkspaceId === null) return;
+      if (reconnecting.has(key)) return;
+      reconnecting.add(key);
+      try {
+        const remoteId = current.remoteWorkspaceId;
+        // `sessionId` is the runtime's own id from `init`; `session.id` is the
+        // same fact on the snapshot. Either may be missing when the link broke
+        // before the handshake, which falls back to a new conversation.
+        const sessionId = current.sessionId ?? current.session?.id ?? null;
+        // The Dock host shares the SSH link and died with it. Only an existing
+        // client is nudged: a window that never opened the Dock must not get a
+        // host spawned by a chat reconnect, and the Dock starts lazily anyway.
+        // Not awaited: the conversation should not wait on the file panel.
+        const target = remoteHostTarget(get(), remoteId);
+        if (target !== null && workspaceHosts.get(target.workspaceId) !== undefined) {
+          void workspaceHosts.reconnect(target).catch(() => undefined);
+        }
+        // Retired before the dial, like `retrySession`: the dead row must not sit
+        // beside the live one, and it is the one holding the old session id.
+        await get().detachSession(key);
+        await get().connectRemoteWorkspace(remoteId, {
+          forceNew: true,
+          ...(sessionId !== null && sessionId !== '' ? { sessionId } : {}),
+        });
+      } finally {
+        reconnecting.delete(key);
+      }
     },
 
     async retryStartup() {

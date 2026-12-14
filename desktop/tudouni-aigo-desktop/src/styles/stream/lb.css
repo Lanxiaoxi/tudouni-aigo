@@ -347,7 +347,8 @@
   cursor: pointer;
 }
 
-.lb-row-main:disabled {
+.lb-row-main:disabled,
+.lb-row-main[aria-disabled="true"] {
   cursor: default;
 }
 

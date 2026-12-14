@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface MenuItem {
@@ -17,6 +17,8 @@ export interface MenuItem {
   title?: string;
   /** Draw the item in the destructive colour (an armed delete). */
   danger?: boolean;
+  /** Draw a divider above this item, to set a destructive group apart. */
+  separatorBefore?: boolean;
 }
 
 export interface ContextMenuProps {
@@ -106,21 +108,26 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
         onClick={(e) => e.stopPropagation()}
       >
         {items.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="menuitem"
-            className={item.danger === true ? 'dock-menu-item is-danger' : 'dock-menu-item'}
-            title={item.title}
-            disabled={item.disabled}
-            onClick={() => {
-              if (item.keepOpen !== true) onClose();
-              item.onSelect();
-            }}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-          </button>
+          // A fragment per item so the divider and its button share one key.
+          // The divider is not a button, so the arrow-key walk (which queries
+          // buttons only) skips it without any extra bookkeeping.
+          <Fragment key={item.id}>
+            {item.separatorBefore === true ? <div role="separator" className="dock-menu-sep" /> : null}
+            <button
+              type="button"
+              role="menuitem"
+              className={item.danger === true ? 'dock-menu-item is-danger' : 'dock-menu-item'}
+              title={item.title}
+              disabled={item.disabled}
+              onClick={() => {
+                if (item.keepOpen !== true) onClose();
+                item.onSelect();
+              }}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          </Fragment>
         ))}
       </div>
     </div>,

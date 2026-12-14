@@ -34,6 +34,7 @@ import { WorkbenchDock } from '@/components/chrome/WorkbenchDock';
 import { Booting } from '@/components/Booting';
 import { StartupProblem } from '@/components/StartupProblem';
 import { SessionProblem } from '@/components/SessionProblem';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { StreamView } from '@/components/stream/StreamView';
 import { SessionBoard } from '@/components/board/SessionBoard';
@@ -341,6 +342,11 @@ export function App() {
                 }}
               >
                 <SessionBar canFind={showsTranscript(view)} />
+                {/* A dropped remote link is not a start-up problem, so it gets a
+                    strip over the transcript instead of taking the column. When
+                    `SessionProblem` already owns the column it says the same
+                    thing, so the strip stands down. */}
+                {view !== 'session-problem' ? <ConnectionLostBanner /> : null}
                 {/* The summary row stands in for the right rail once it is folded,
                     so it is drawn **under the session bar and inside the
                     conversation column** — the same width as the row above it,

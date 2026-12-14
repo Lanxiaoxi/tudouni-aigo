@@ -723,6 +723,26 @@ export const en = {
   'lb.rename': 'Rename',
   'lb.renameLabel': 'Session name',
   'lb.sessionMenu': 'Session actions',
+  /* The workspace row's context menu. Labels repeat the row buttons' where the
+     act is the same; the `*Why` strings are the tooltips of disabled items. */
+  'lb.workspaceMenu': 'Workspace actions',
+  'lb.menu.reconnect': 'Reconnect',
+  'lb.menu.disconnect': 'Disconnect',
+  'lb.menu.disconnectBusy': 'A turn is running in this session. Stop it before disconnecting.',
+  'lb.menu.open': 'Open',
+  'lb.menu.newSession': 'New session',
+  'lb.menu.newSessionWhy': 'Not available while a dialog or the session board is open.',
+  'lb.menu.install': 'Install or update Runtime',
+  'lb.menu.installWhy': 'Not available for the workspace on screen, or while an install is running.',
+  'lb.menu.manageHosts': 'Manage hosts…',
+  'lb.menu.copySsh': 'Copy SSH address',
+  'lb.menu.copyRemotePath': 'Copy remote path',
+  'lb.menu.reveal': 'Show in file manager',
+  'lb.menu.copyPath': 'Copy path',
+  'lb.menu.addToList': 'Add to list',
+  'lb.menu.remove': 'Remove from list',
+  'lb.menu.removeConfirm': 'Remove? Click again to confirm',
+  'lb.remote.reconnect': 'Reconnect to this host and resume the conversation',
   'lb.sessionMetaNeedsNewer': 'This runtime is too old for this. It needs protocol 23 or newer.',
   'lb.emptyWorkspaces.title': 'No workspace listed',
   'lb.emptyWorkspaces.hint': 'Add the directory the runtime should work in.',
@@ -883,6 +903,11 @@ export const en = {
   'conn.closing': 'Closing…',
   'conn.closed': 'Closed',
   'conn.failed': 'Failed',
+  /* The banner over the conversation when a remote session's link is gone. The
+     reason line under it is the runtime's own sentence, shown verbatim. */
+  'conn.lost.title': 'The connection to {where} was lost',
+  'conn.lost.reconnect': 'Reconnect',
+  'conn.lost.turnInterrupted': 'The last turn was interrupted. After reconnecting you can ask it to continue.',
   /** The window-level toast for a remote workspace being opened (§5.1).
    *  `{name}` is the row's label, or its path when the label is blank. It
    *  stays on screen until the handshake lands — the phases it covers

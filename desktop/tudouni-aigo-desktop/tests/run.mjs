@@ -207,6 +207,9 @@ const SUITES = [
   // remote child rather than hand the remote path to the local spawn 鈥?which
   // is what refused it with "the workspace 鈥?is not a directory".
   'remote-new-session.test.ts',
+  // Reconnecting a dropped remote session into the same conversation, and the
+  // pure rules behind the workspace row's context menu.
+  'remote-reconnect.test.ts',
   // Applying the start-up arguments (`--ericai` / `--max-steps`) while a remote
   // session is on screen. The settings panel's "Apply" was the last entry point
   // still handing the remote workspace's path to the **local** spawn — refused
