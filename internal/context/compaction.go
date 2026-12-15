@@ -2,6 +2,7 @@ package context
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/content"
@@ -76,7 +77,50 @@ const (
 	// DigestMaxChars caps the skeleton handed to the summarising model. Over the
 	// cap, the **earliest** part is dropped (the latest stays) and the count is
 	// stated: what happened recently matters more for "current state".
+	//
+	// It is the default and the floor of DigestLimit, and what an unknown window
+	// gets: see DigestLimit for how the cap scales with the window.
 	DigestMaxChars = 24_000
+
+	// DigestWindowShare is the skeleton cap as a share of EffectiveLimit.
+	//
+	// The summary is its own request, so it does not compete with the session's
+	// payload for room; what bounds it is that a summariser handed too much loses
+	// the middle, and that one compaction should not take minutes. A fixed 24k
+	// characters covered 41% of a 405-message fold on a 1M window — the earliest
+	// 59%, the first task included, was never seen. Fifteen percent of a 1M window
+	// covers that stretch whole.
+	//
+	// Twenty percent, from this workspace's 245 foldable sessions: a one-shot
+	// fold's skeleton is 9.4k characters at the median, 42.7k at p90 and 159k at
+	// the longest, and a quarter of them were over 24k. Most of those run on a
+	// ~232K effective limit, where 20% is 46k — the p90 fold, whole. On a 1M
+	// window it is the ceiling below, which covers the longest one.
+	DigestWindowShare = 0.20
+
+	// DigestCeilingChars caps the skeleton however large the window gets.
+	DigestCeilingChars = 160_000
+
+	// DigestWindowCap keeps the skeleton under half of EffectiveLimit. On a small
+	// window the 24k floor alone would not fit: a 32K window's effective limit is
+	// about 25.8K tokens, and 24k characters of Chinese is about as many tokens —
+	// before the prompt and the previous summary are added.
+	DigestWindowCap = 0.5
+
+	// DigestMinChars is the least a skeleton is given after the previous summary
+	// and the hook's note have taken their share. Below it the summariser is
+	// asked to continue a story it is shown almost none of.
+	DigestMinChars = 4_000
+
+	// DigestUserShare is the part of the skeleton reserved for what the person
+	// said, and DigestUserMinChars its floor (never more than half the cap).
+	//
+	// The cut comes off the front, and the front is where the task and the
+	// constraints were stated — in user messages, which are short and few next to
+	// the assistant's narration and the tool calls. Reserving a slice for them
+	// keeps "what was asked" in view even when "what was done" has to be trimmed.
+	DigestUserShare    = 0.25
+	DigestUserMinChars = 6_000
 
 	// DigestArgsChars caps one tool call's arguments. An argument can be an
 	// entire file body (write_file), and what the summary needs is what changed,
@@ -187,7 +231,9 @@ func FirstUserIndex(messages []map[string]any) int {
 //  1. the folded stretch needs at least MinFoldMessages, and at least
 //     KeepRecentMessages have to remain after it;
 //  2. the boundary must land on a **user** message;
-//  3. it may not cross the first user message (that position stays verbatim);
+//  3. it lies after the first user message. That message is therefore always
+//     inside the folded stretch, and it is Attention — not the boundary — that
+//     keeps it verbatim in the payload, next to the system prompt;
 //  4. it has to be further along than last time, or this compaction adds nothing
 //     and regenerating an identical summary is a wasted model call.
 //
@@ -274,46 +320,163 @@ func FoldPoint(messages []map[string]any, folded int) int {
 // "next step" depend on what happened recently. How many messages were dropped
 // is stated up front: with no note, "I am missing a stretch" and "that stretch
 // was uneventful" look identical.
+//
+// ## Except what the person said
+//
+// Cutting purely from the front drops the task and the constraints first: they
+// were stated early, in user messages. So a slice of the limit (DigestUserShare,
+// at least DigestUserMinChars but never more than half) is filled with user
+// messages before anything else — the first one first, then newest to oldest —
+// and only the rest is filled from the back as before. A reserved user message
+// that is longer than what is left of its slice is clipped rather than skipped:
+// a pasted log should not crowd out every other thing the person said.
+//
+// Gaps are marked where they are, not only counted up front, so the summariser
+// can tell "these two user turns were adjacent" from "a lot happened between".
 func DigestMessages(messages []map[string]any, start int, stop *int, limit int) string {
-	blocks := []string{}
-	used := 0
-
 	end := len(messages)
 	if stop != nil {
 		end = *stop
 		if end > len(messages) {
 			end = len(messages)
 		}
-		if end < start {
-			end = start
-		}
 	}
-	keptFrom := end
+	if start < 0 {
+		start = 0
+	}
+	if end < start {
+		end = start
+	}
 
-	for index := end - 1; index >= start; index-- {
-		block := DescribeMessage(messages[index])
-		if block == "" {
-			keptFrom = index
-			continue
+	count := end - start
+	blocks := make([]string, count)
+	isUser := make([]bool, count)
+	for offset := 0; offset < count; offset++ {
+		message := messages[start+offset]
+		blocks[offset] = DescribeMessage(message)
+		isUser[offset] = message["role"] == "user"
+	}
+
+	kept := make([]bool, count)
+	used := 0
+
+	// Phase one: the reserved slice for the person's own words.
+	userBudget := int(float64(limit) * DigestUserShare)
+	if floor := min(DigestUserMinChars, limit/2); userBudget < floor {
+		userBudget = floor
+	}
+	userUsed := 0
+	reserve := func(offset int) {
+		if kept[offset] || blocks[offset] == "" {
+			return
 		}
-		if used+runeLen(block) > limit && len(blocks) > 0 {
+		left := userBudget - userUsed
+		if left <= 0 {
+			return
+		}
+		if size := runeLen(blocks[offset]); size > left {
+			blocks[offset] = truncateRunes(blocks[offset], left) + "…（这条用户消息太长，后面截掉了）"
+		}
+		size := runeLen(blocks[offset])
+		kept[offset] = true
+		userUsed += size
+		used += size
+	}
+	order := []int{}
+	for offset := 0; offset < count; offset++ {
+		if isUser[offset] {
+			order = append(order, offset)
 			break
 		}
-		blocks = append(blocks, block)
-		used += runeLen(block)
-		keptFrom = index
+	}
+	for offset := count - 1; offset >= 0; offset-- {
+		if isUser[offset] {
+			order = append(order, offset)
+		}
+	}
+	for _, offset := range order {
+		reserve(offset)
 	}
 
-	// Collected backwards, so put it back in order.
-	for left, right := 0, len(blocks)-1; left < right; left, right = left+1, right-1 {
-		blocks[left], blocks[right] = blocks[right], blocks[left]
+	// Phase two: everything else, newest first, until the limit.
+	took := used > 0
+	for offset := count - 1; offset >= 0; offset-- {
+		if kept[offset] || blocks[offset] == "" {
+			continue
+		}
+		size := runeLen(blocks[offset])
+		if used+size > limit && took {
+			break
+		}
+		kept[offset] = true
+		used += size
+		took = true
+	}
+
+	// Lay the kept blocks out in order, with a marker wherever a run was left out.
+	var out []string
+	dropped, gap := 0, 0
+	for offset := 0; offset < count; offset++ {
+		if blocks[offset] == "" {
+			continue
+		}
+		if !kept[offset] {
+			dropped++
+			gap++
+			continue
+		}
+		if gap > 0 {
+			out = append(out, fmt.Sprintf("（……这里省略了 %d 条消息……）", gap))
+			gap = 0
+		}
+		out = append(out, blocks[offset])
+	}
+	if gap > 0 {
+		out = append(out, fmt.Sprintf("（……这里省略了 %d 条消息……）", gap))
 	}
 
 	head := ""
-	if dropped := keptFrom - start; dropped > 0 {
-		head = fmt.Sprintf("（更早的 %d 条消息没有列在这里 —— 它们发生得更早，而这一段骨架只保留最近的部分）\n", dropped)
+	if dropped > 0 {
+		head = fmt.Sprintf("（这一段里有 %d 条消息没有列在这里 —— 骨架有长度上限：用户的发言优先保留，其余只保留最近的部分，省略的位置已经标出）\n", dropped)
 	}
-	return head + strings.Join(blocks, "\n")
+	return head + strings.Join(out, "\n")
+}
+
+// DigestLimit is the skeleton cap for one compaction, in characters.
+//
+// It scales with the window: DigestWindowShare of EffectiveLimit, clamped to
+// [DigestMaxChars, DigestCeilingChars], and never above DigestWindowCap of
+// EffectiveLimit (the small-window guard, which can take it under the 24k
+// floor). `reserved` is what else travels in the same request — the previous
+// summary and the hook's note — and comes off the top, or every generation
+// would ask for a little more than the last. DigestMinChars is the floor after
+// that subtraction.
+//
+// Characters stand in for tokens one to one. For Chinese that is about right
+// and for English it is generous by about four; erring towards a smaller
+// skeleton is the side that cannot overflow the summarising request.
+//
+// An unknown window gets the fixed DigestMaxChars, minus `reserved`.
+func DigestLimit(budget *Budget, reserved int) int {
+	limit := DigestMaxChars
+	if budget != nil && budget.Enabled() {
+		effective := float64(budget.EffectiveLimit())
+		limit = int(effective * DigestWindowShare)
+		if limit < DigestMaxChars {
+			limit = DigestMaxChars
+		}
+		if limit > DigestCeilingChars {
+			limit = DigestCeilingChars
+		}
+		if ceiling := int(effective * DigestWindowCap); limit > ceiling {
+			limit = ceiling
+		}
+	}
+	limit -= reserved
+	if limit < DigestMinChars {
+		limit = DigestMinChars
+	}
+	return limit
 }
 
 // DescribeMessage is how one history message appears in the skeleton. An empty
@@ -427,8 +590,8 @@ func SummaryMessage(text string) map[string]any {
 	}
 }
 
-// Attention is the history this request actually looks at: system prompt,
-// summary, and the messages that were not folded.
+// Attention is the history this request actually looks at: system prompt, the
+// session's first user message, and the messages that were not folded.
 //
 // ## Why the system prompt is pulled out separately
 //
@@ -449,35 +612,155 @@ func SummaryMessage(text string) map[string]any {
 // while "the system prompt may not be folded away" is this module's boundary
 // rule.
 //
+// ## Why the first user message is pulled out as well
+//
+// It is the session's task anchor — "what was I asked to do" — and FoldPoint
+// always folds it (the boundary lies after it). Leaving it to the summary means
+// the one sentence every later step is measured against survives only if the
+// summarising model happened to see it and chose to keep it, and with a long
+// stretch the skeleton's cut comes off the front, which is exactly where it
+// sits. Measured on a real 436-message session: the first task was gone from the
+// summary without a trace. So it is sent verbatim, like the system prompt, and
+// the summary only has to cover what happened after it.
+//
+// Its cost is bounded by construction: it was in every request before the first
+// compaction anyway, so keeping it never makes a payload larger than the one
+// the session already sent.
+//
 // With `folded <= 0` it returns the list unchanged, so an uncompacted session
 // takes a path byte-identical to before compaction existed.
 func Attention(messages []map[string]any, folded int) []map[string]any {
 	if folded <= 0 {
 		return messages
 	}
-	head := 0
-	if len(messages) > 0 && messages[0]["role"] == "system" {
-		head = 1
-	}
 	start := folded
 	if start > len(messages) {
 		start = len(messages)
 	}
-	view := make([]map[string]any, 0, head+len(messages)-start)
-	view = append(view, messages[:head]...)
+	head := foldedHead(messages, start)
+	view := make([]map[string]any, 0, len(head)+len(messages)-start)
+	view = append(view, head...)
 	view = append(view, messages[start:]...)
 	return view
 }
 
+// FoldedHeadLen is how many messages a folded view carries **before** the
+// summary: the system prompt and the anchored first user message, when each is
+// present. Callers that need to find the summary by position (the parts
+// breakdown) ask here rather than re-deriving the rule.
+func FoldedHeadLen(messages []map[string]any, folded int) int {
+	if folded <= 0 {
+		return 0
+	}
+	if folded > len(messages) {
+		folded = len(messages)
+	}
+	return len(foldedHead(messages, folded))
+}
+
+// foldedHead is the part of the folded stretch `[0, start)` that is still sent:
+// the system prompt (when it is messages[0]) and the first user message.
+func foldedHead(messages []map[string]any, start int) []map[string]any {
+	head := make([]map[string]any, 0, 2)
+	if len(messages) > 0 && messages[0]["role"] == "system" {
+		head = append(head, messages[0])
+	}
+	if first := AnchorIndex(messages, start); first >= 0 {
+		head = append(head, messages[first])
+	}
+	return head
+}
+
+// ReferencedArtifacts is every artifact the messages point at: a tool message's
+// body, and each picture a message carries.
+func ReferencedArtifacts(messages []map[string]any) map[string]bool {
+	ids := map[string]bool{}
+	for _, message := range messages {
+		if message == nil {
+			continue
+		}
+		if message["role"] == "tool" {
+			if id := ArtifactIDOf(message); id != "" {
+				ids[id] = true
+			}
+		}
+		for _, image := range content.Parse(message["content"]).Images() {
+			if image.ArtifactID != "" {
+				ids[image.ArtifactID] = true
+			}
+		}
+	}
+	return ids
+}
+
+// FoldedOnlyArtifacts is the artifacts referenced **only** from the folded
+// stretch `[0, folded)` — not from the anchored first user message and not from
+// any unfolded message — in first-reference order.
+//
+// ## Why this exists
+//
+// After a fold those messages are no longer rendered, so their bodies are not
+// sent. The ledger did not know that: every live item kept being estimated, so
+// `Measure` charged the window for bodies that were not in the request. On a
+// real session that was 108k of 154k tokens — compaction looked like it saved
+// 20% when the request had shrunk far more, the calibration factor was learned
+// against a payload the estimate did not describe, and degradation, when it
+// fired, would cut bodies that were not being sent.
+//
+// An artifact the tail also references (the store is content-addressed, so the
+// same file read twice is one artifact) stays: it is still sent.
+func FoldedOnlyArtifacts(messages []map[string]any, folded int) []string {
+	if folded <= 0 {
+		return nil
+	}
+	if folded > len(messages) {
+		folded = len(messages)
+	}
+	sent := ReferencedArtifacts(foldedHead(messages, folded))
+	for id := range ReferencedArtifacts(messages[folded:]) {
+		sent[id] = true
+	}
+	anchor := AnchorIndex(messages, folded)
+	seen := map[string]bool{}
+	var out []string
+	for index := 0; index < folded; index++ {
+		if index == anchor {
+			continue
+		}
+		for id := range ReferencedArtifacts(messages[index : index+1]) {
+			if sent[id] || seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// AnchorIndex is the index of the first user message when it lies inside the
+// folded stretch `[0, folded)` and is therefore sent verbatim by Attention
+// rather than by the unfolded tail. -1 otherwise.
+func AnchorIndex(messages []map[string]any, folded int) int {
+	first := FirstUserIndex(messages)
+	if first < 0 || first >= folded {
+		return -1
+	}
+	return first
+}
+
 // FoldedView is what actually goes out after folding:
 //
-//	[system, summary(user), unfolded history…]
+//	[system, first user, summary(user), unfolded history…]
 //
 // The summary comes **after** the system prompt: that is the first message of
 // the whole request (and the only section that reliably hits the prefix cache),
 // while a summary is a statement about the past — there is no reason for it to
-// precede the behaviour contract. The payload thus reads "contract → memory →
-// recent", the order a person reads a conversation in.
+// precede the behaviour contract. It also comes after the anchored first user
+// message, because that is the order things happened in: the task, then what
+// was done about it, then the recent turns. The payload thus reads "contract →
+// task → memory → recent", the order a person reads a conversation in.
 //
 // `summary == nil` gives exactly Attention's result, so that path is
 // byte-identical to before compaction existed.
@@ -486,9 +769,9 @@ func FoldedView(messages []map[string]any, folded int, summary map[string]any) [
 	if summary == nil {
 		return view
 	}
-	head := 0
-	if len(view) > 0 && view[0]["role"] == "system" {
-		head = 1
+	head := FoldedHeadLen(messages, folded)
+	if head > len(view) {
+		head = len(view)
 	}
 	result := make([]map[string]any, 0, len(view)+1)
 	result = append(result, view[:head]...)

@@ -33,6 +33,11 @@ const (
 	KindDeltaReset       = "delta_reset"
 	KindContextDegraded  = "context_degraded"
 	KindContextCompacted = "context_compacted"
+	// KindContextCompactSkipped records the automatic compaction declining to
+	// fold: the threshold was crossed, but folding would not have saved enough
+	// (`reason=low_yield`). Without it "never reached the line" and "reached it
+	// and chose not to" read the same in the log.
+	KindContextCompactSkipped = "context_compact_skipped"
 	// KindGoalRound records the driver's decision about one automatic round:
 	// queued, or skipped with the reason and the disarm that followed.
 	//

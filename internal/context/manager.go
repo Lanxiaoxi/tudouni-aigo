@@ -202,6 +202,33 @@ func (m *Manager) Remove(artifactID string) bool {
 	return true
 }
 
+// Release takes items out of the context because the messages that reference
+// them are no longer sent (they were folded into a summary). It returns how many
+// it changed.
+//
+// It is eviction, not degradation, on purpose: the body is not being sent at
+// any level, so charging even its metadata line would be estimating a request
+// that does not exist. Nothing is deleted, and an artifact that comes back — the
+// same file read again is the same content-addressed id — is re-added at full
+// by Add, which clears Removed.
+//
+// One version bump for the batch: the ledger moved once.
+func (m *Manager) Release(artifactIDs []string) int {
+	changed := 0
+	for _, id := range artifactIDs {
+		item := m.State.Get(id)
+		if item == nil || item.Removed {
+			continue
+		}
+		item.Removed = true
+		changed++
+	}
+	if changed > 0 {
+		m.touch(true)
+	}
+	return changed
+}
+
 // Restore puts an evicted item back, keeping the level it had.
 func (m *Manager) Restore(artifactID string) bool {
 	item := m.State.Get(artifactID)

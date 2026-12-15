@@ -377,6 +377,10 @@ type Agent struct {
 	// making the interface wait would freeze it.
 	compacting bool
 
+	// compactSkipped is the boundary the automatic path last declined to fold
+	// for low yield. See compact: the verdict holds until the boundary moves.
+	compactSkipped compactSkipKey
+
 	// recoveredFatal is this turn's latch on OnFatal. It is what keeps "a credential
 	// can be replaced" from turning into "a broken route is retried forever".
 	recoveredFatal bool
@@ -690,7 +694,7 @@ func (a *Agent) loop(ctx context.Context) (string, error) {
 				over = a.RefreshEstimate() && a.Context.ShouldCompact()
 			}
 			if over {
-				a.compact(a.step+1, true)
+				a.compact(a.step+1, true, true)
 			}
 		}
 

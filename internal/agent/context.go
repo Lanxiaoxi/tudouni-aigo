@@ -133,7 +133,7 @@ const noteHeader = "[运行时状态 · runtime 自动附加，不是用户发�
 // A compacted session takes one extra step: the folded messages stop appearing
 // and a summary message stands in their place, so the payload reads
 //
-//	system │ summary(user) │ unfolded history │ trailing note
+//	system │ first user │ summary(user) │ unfolded history │ trailing note
 //
 // The step count is deliberately absent. The model can do nothing with
 // "steps remaining" — no action makes it larger, and it cannot tell where the
@@ -534,10 +534,9 @@ func (a *Agent) ContextParts() []ContextPart {
 		factor := budget.Factor()
 		summaryIndex := -1
 		if summary != nil {
-			summaryIndex = 0
-			if len(view) > 0 && view[0]["role"] == "system" {
-				summaryIndex = 1
-			}
+			// After the system prompt and the anchored first user message — the
+			// same position FoldedView puts it in, asked of the same rule.
+			summaryIndex = context.FoldedHeadLen(messages, folded)
 		}
 		for index, cost := range costs {
 			tokens := cost.flat
@@ -700,7 +699,7 @@ func (a *Agent) generateSummary(digestPrompt string) string {
 // to handle.
 func (a *Agent) CompactNow() map[string]any {
 	before := a.Measure()
-	result := a.compact(0, true)
+	result := a.compact(0, true, false)
 	if result == nil {
 		// Failure and "nothing to fold" collapse into one answer deliberately:
 		// the user's response to either is identical (do nothing), and splitting
@@ -747,7 +746,20 @@ func (a *Agent) foldedCount() int {
 //     written the summary is guaranteed to be fetchable.
 //  3. **Checkpoint last**, after metadata changed, so a crash recovers to either
 //     "compacted" or "not compacted" — there is no middle state.
-func (a *Agent) compact(step int, emit bool) map[string]any {
+//
+// ## `auto` and the yield test
+//
+// The threshold says "the request is getting full"; it does not say that
+// folding history is what will empty it. When the bulk is artifact bodies that
+// the unfolded tail still references, a fold saves a few thousand tokens for a
+// full summary round trip and a whole-prefix cache miss — and since the
+// estimate stays over the line, the next foldable stretch repeats it. So the
+// automatic path folds only when the expected saving brings the estimate back
+// under the threshold and is at least CompactMinYield of the effective limit;
+// otherwise it records `context_compact_skipped` and leaves the overshoot to
+// degradation, which is the layer that handles artifact bodies. A person's
+// /compact (`auto == false`) is not second-guessed.
+func (a *Agent) compact(step int, emit bool, auto bool) map[string]any {
 	if a.Context == nil || a.compacting {
 		return nil
 	}
@@ -756,6 +768,32 @@ func (a *Agent) compact(step int, emit bool) map[string]any {
 	point := context.FoldPoint(a.Session.MessagesSnapshot(), foldedBefore)
 	if point <= foldedBefore {
 		return nil
+	}
+
+	if auto {
+		// The verdict only changes when the boundary does: the saving is a
+		// property of the stretch, and the requirement only grows with the
+		// estimate. Re-deciding every step would re-walk the stretch and log the
+		// same skip once per step.
+		key := compactSkipKey{session: a.Session.SessionID, point: point}
+		if a.compactSkipped == key {
+			return nil
+		}
+		estimate := a.Context.LastEstimate
+		if saving, required, known := a.compactionYield(foldedBefore, point, estimate); known && saving < required {
+			a.compactSkipped = key
+			a.emit(audit.Event(audit.KindContextCompactSkipped, a.Session.SessionID, a.runID, step,
+				map[string]any{
+					"reason":    "low_yield",
+					"saving":    saving,
+					"required":  required,
+					"estimated": estimate,
+					"threshold": a.Context.Budget.CompactThreshold(),
+					"limit":     a.Context.Budget.EffectiveLimit(),
+					"folded":    point - foldedBefore,
+				}))
+			return nil
+		}
 	}
 
 	state, hadState := a.compactionState()
@@ -769,6 +807,7 @@ func (a *Agent) compact(step int, emit bool) map[string]any {
 	started := a.Clock()
 	var artifact context.Artifact
 	var updated context.Compaction
+	released := 0
 	ok := false
 	func() {
 		defer func() { a.compacting = false }()
@@ -807,6 +846,13 @@ func (a *Agent) compact(step int, emit bool) map[string]any {
 			UpdatedAt:      float64(time.Now().UnixNano()) / 1e9,
 		}
 		a.Session.Meta().Write(func(metadata map[string]any) { context.StoreCompaction(metadata, updated) })
+
+		// The bodies only the folded stretch pointed at are no longer sent, so
+		// the ledger stops charging for them. After the boundary is written: a
+		// crash in between leaves them live, which over-estimates — the safe side
+		// — and MarkContextMessages settles it on the next turn anyway.
+		released = a.Context.Release(context.FoldedOnlyArtifacts(a.Session.MessagesSnapshot(), point))
+		a.Session.SetContext(a.Context.State)
 		ok = true
 	}()
 	if !ok {
@@ -834,6 +880,7 @@ func (a *Agent) compact(step int, emit bool) map[string]any {
 				"after":         after,
 				"duration_ms":   durationMs,
 				"model":         a.Chat.ModelName(),
+				"released":      released,
 			}))
 	}
 
@@ -843,6 +890,7 @@ func (a *Agent) compact(step int, emit bool) map[string]any {
 		"summary_id":    artifact.ID,
 		"summary_chars": artifact.Chars,
 		"generation":    updated.Generation,
+		"released":      released,
 		// The history's total length travels with the result because the interface
 		// prints "folded 13 (13/26)". Without it the reader gets "13/0", which
 		// looks like "13 to fold, none folded" — the opposite of what happened.
@@ -850,6 +898,80 @@ func (a *Agent) compact(step int, emit bool) map[string]any {
 		"after":       after,
 		"duration_ms": durationMs,
 	}
+}
+
+// compactSkipKey names a fold boundary the automatic path declined.
+type compactSkipKey struct {
+	session string
+	point   int
+}
+
+// CompactMinYield is the least a fold has to save, as a share of
+// EffectiveLimit, for the automatic path to pay a summary round trip and a
+// whole-prefix cache miss for it.
+//
+// Measured on this workspace's 11 recorded compactions: three saved 2.6k, 2.7k
+// and 7.4k tokens on a ~232k limit — about the size of the summary that replaced
+// them — while the rest saved 17k–41k. Five percent (11.6k there) separates the
+// two groups.
+const CompactMinYield = 0.05
+
+// DefaultSummaryTokens is the expected cost of a first-generation summary. The
+// same 11 compactions wrote 2.5k–4.1k characters (median 3.0k), mostly Chinese,
+// which the estimator prices near one token per character.
+const DefaultSummaryTokens = 3_000
+
+// compactionYield estimates what folding `[foldedBefore, point)` saves, and what
+// it has to save. `known` is false when the budget is off — then there is no
+// threshold to have crossed and nothing to compare against.
+//
+// The saving is the stretch's own messages (as the fixed overhead prices them,
+// the anchored first user message excluded because it stays), plus the bodies
+// only that stretch referenced (they are released by the fold), minus the growth
+// of the summary: a new summary replaces the old one, so only the difference is
+// paid — and generation over generation, the data shows summaries hold their
+// size.
+func (a *Agent) compactionYield(foldedBefore, point, estimate int) (saving, required int, known bool) {
+	budget := a.Context.Budget
+	if !budget.Enabled() {
+		return 0, 0, false
+	}
+	messages := a.Session.MessagesSnapshot()
+	if point > len(messages) {
+		point = len(messages)
+	}
+	factor := budget.Factor()
+	anchor := context.AnchorIndex(messages, point)
+	for index := foldedBefore; index < point; index++ {
+		if index == anchor {
+			continue
+		}
+		cost := a.messageCost(messages[index])
+		saving += cost.flat + int(float64(cost.scaled)*factor)
+	}
+	if renderer := a.renderer(); renderer != nil {
+		for _, id := range context.FoldedOnlyArtifacts(messages, point) {
+			saving += budget.ItemCost(a.Context.Item(id), renderer.RenderItem)
+		}
+	}
+
+	expected := DefaultSummaryTokens
+	if state, ok := a.compactionState(); ok {
+		if previous, found := context.SummaryText(a.Context.Store, state); found {
+			current := budget.Tokens(previous)
+			saving += current
+			if current > expected {
+				expected = current
+			}
+		}
+	}
+	saving -= expected
+
+	required = int(float64(budget.EffectiveLimit()) * CompactMinYield)
+	if over := estimate - budget.CompactThreshold(); over > required {
+		required = over
+	}
+	return saving, required, true
 }
 
 // digestPrompt is the message handed to the summarising model: the previous
@@ -877,7 +999,16 @@ func (a *Agent) digestPrompt(state context.Compaction, hadState bool, foldedBefo
 			parts = append(parts, "## pre_compact hook 的提示（不是历史的一部分，是折叠时必须保留的重点）\n\n"+note)
 		}
 	}
-	skeleton := context.DigestMessages(a.Session.MessagesSnapshot(), foldedBefore, &stop, context.DigestMaxChars)
+	// The cap is computed now, against the current model's window: a /model
+	// switch moves it, and the summary goes to that same model (a.Chat). What
+	// else rides in this request comes off the top, so a long previous summary
+	// does not quietly grow the request generation after generation.
+	reserved := 0
+	for _, part := range parts {
+		reserved += len([]rune(part))
+	}
+	limit := context.DigestLimit(a.Context.Budget, reserved)
+	skeleton := context.DigestMessages(a.Session.MessagesSnapshot(), foldedBefore, &stop, limit)
 	parts = append(parts, fmt.Sprintf("## 这一次要折进摘要的历史骨架（第 %d 到第 %d 条）\n\n%s",
 		foldedBefore+1, stop, skeleton))
 	return strings.Join(parts, "\n\n")

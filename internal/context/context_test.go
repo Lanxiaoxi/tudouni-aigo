@@ -563,14 +563,25 @@ func TestFoldPointLandsOnAUserMessage(t *testing.T) {
 	}
 }
 
-// TestFirstUserMessageIsNeverFolded: it is the session's task anchor, and the
-// band marks are attached to that position.
-func TestFirstUserMessageIsNeverFolded(t *testing.T) {
+// TestFirstUserMessageIsAnchoredNotDropped: the boundary lies after the first
+// user message, so it is always inside the folded stretch — and the folded view
+// still sends it verbatim, because it is the session's task anchor.
+func TestFirstUserMessageIsAnchoredNotDropped(t *testing.T) {
 	messages := history(30)
 	point := FoldPoint(messages, 0)
-	if point <= FirstUserIndex(messages) {
-		t.Fatalf("folded from %d, which swallows the first user message at %d",
-			point, FirstUserIndex(messages))
+	first := FirstUserIndex(messages)
+	if point <= first {
+		t.Fatalf("fold point %d is not past the first user message at %d", point, first)
+	}
+	view := FoldedView(messages, point, SummaryMessage("摘要"))
+	found := false
+	for _, message := range view {
+		if message["content"] == messages[first]["content"] {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the first user message %q is not in the folded payload", messages[first]["content"])
 	}
 }
 
@@ -705,11 +716,97 @@ func TestSystemPromptSurvivesFolding(t *testing.T) {
 	if len(view) == 0 || view[0]["role"] != "system" {
 		t.Fatalf("the system prompt is not first: %v", roles(view))
 	}
-	if view[1]["role"] != "user" || !strings.Contains(view[1]["content"].(string), SummaryHeader) {
-		t.Fatalf("the summary is not directly after the system prompt: %v", roles(view))
+	// [system, first user (anchored), summary, unfolded…]
+	if view[1]["content"] != messages[FirstUserIndex(messages)]["content"] {
+		t.Fatalf("the first user message is not anchored after the system prompt: %v", view[1]["content"])
 	}
-	if len(view) != 2+len(messages)-point {
-		t.Fatalf("view has %d messages, want %d", len(view), 2+len(messages)-point)
+	if view[2]["role"] != "user" || !strings.Contains(view[2]["content"].(string), SummaryHeader) {
+		t.Fatalf("the summary is not directly after the anchor: %v", roles(view))
+	}
+	if len(view) != 3+len(messages)-point {
+		t.Fatalf("view has %d messages, want %d", len(view), 3+len(messages)-point)
+	}
+	if FoldedHeadLen(messages, point) != 2 {
+		t.Fatalf("FoldedHeadLen = %d, want 2", FoldedHeadLen(messages, point))
+	}
+}
+
+// TestFoldedViewWithoutSummaryStillAnchorsTheTask: a compacted session whose
+// summary is unavailable still sends the task it was given.
+func TestFoldedViewWithoutSummaryStillAnchorsTheTask(t *testing.T) {
+	messages := history(30)
+	point := FoldPoint(messages, 0)
+	view := Attention(messages, point)
+	if view[1]["content"] != "问题 0" {
+		t.Fatalf("the first user message was not kept: %v", view[1]["content"])
+	}
+}
+
+// TestDigestReservesRoomForUserMessages: the cut comes off the front, but what
+// the person said early — the task, the constraints — survives it.
+func TestDigestReservesRoomForUserMessages(t *testing.T) {
+	messages := []map[string]any{{"role": "system", "content": "prompt"}}
+	messages = append(messages, map[string]any{"role": "user", "content": "最初的任务：修好命令提示"})
+	for index := 0; index < 200; index++ {
+		messages = append(messages, map[string]any{"role": "assistant", "content": strings.Repeat("长篇叙述", 50)})
+	}
+	messages = append(messages, map[string]any{"role": "user", "content": "最近的问题"})
+	messages = append(messages, map[string]any{"role": "assistant", "content": "最近的回答"})
+
+	skeleton := DigestMessages(messages, 1, nil, 2_000)
+	for _, want := range []string{"最初的任务", "最近的问题", "最近的回答", "这里省略了"} {
+		if !strings.Contains(skeleton, want) {
+			t.Fatalf("skeleton is missing %q:\n%s", want, firstLines(skeleton, 8))
+		}
+	}
+	if index := strings.Index(skeleton, "最初的任务"); index > strings.Index(skeleton, "最近的问题") {
+		t.Fatal("the skeleton is out of order")
+	}
+	if size := len([]rune(skeleton)); size > 2_400 {
+		t.Fatalf("skeleton is %d runes, the limit was 2000", size)
+	}
+}
+
+// TestDigestLimitScalesWithTheWindow.
+func TestDigestLimitScalesWithTheWindow(t *testing.T) {
+	cases := []struct {
+		window   *int
+		reserved int
+		want     func(int) bool
+		label    string
+	}{
+		{nil, 0, func(n int) bool { return n == DigestMaxChars }, "unknown window keeps 24k"},
+		{windowOf(32_000), 0, func(n int) bool { return n < DigestMaxChars && n >= 12_000 }, "32K is capped under half its limit"},
+		{windowOf(200_000), 0, func(n int) bool { return n > DigestMaxChars && n < 40_000 }, "200K lands near 35k"},
+		{windowOf(1_000_000), 0, func(n int) bool { return n == DigestCeilingChars }, "1M reaches the ceiling"},
+		{windowOf(1_000_000), 50_000, func(n int) bool { return n == DigestCeilingChars-50_000 }, "the previous summary comes off the top"},
+		{nil, 100_000, func(n int) bool { return n == DigestMinChars }, "never below the floor"},
+	}
+	for _, c := range cases {
+		if got := DigestLimit(NewBudget(c.window), c.reserved); !c.want(got) {
+			t.Errorf("%s: got %d", c.label, got)
+		}
+	}
+}
+
+// TestFoldedOnlyArtifactsSkipsWhatTheTailStillSends.
+func TestFoldedOnlyArtifactsSkipsWhatTheTailStillSends(t *testing.T) {
+	tool := func(id string) map[string]any {
+		return map[string]any{"role": "tool", "content": "[artifact " + id + " · 10 字符 · read_file]", "artifact_id": id}
+	}
+	messages := []map[string]any{
+		{"role": "system", "content": "prompt"},
+		{"role": "user", "content": "task"},
+		tool("art_old"), tool("art_shared"),
+		{"role": "user", "content": "later"},
+		tool("art_shared"), tool("art_new"),
+	}
+	got := FoldedOnlyArtifacts(messages, 4)
+	if len(got) != 1 || got[0] != "art_old" {
+		t.Fatalf("folded-only = %v, want [art_old]", got)
+	}
+	if FoldedOnlyArtifacts(messages, 0) != nil {
+		t.Fatal("an unfolded session released something")
 	}
 }
 
