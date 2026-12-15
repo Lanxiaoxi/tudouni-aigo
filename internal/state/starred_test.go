@@ -192,7 +192,36 @@ func TestEditMetadataRefusesChildrenAndMissingFiles(t *testing.T) {
 	}
 }
 
-func TestForkDropsTheStarAndTheTitle(t *testing.T) {
+func TestForkTitle(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"", ""},
+		{"   ", ""},
+		{"PSL 迁移", "PSL 迁移（fork）"},
+		// Forking a fork does not stack the mark.
+		{"PSL 迁移（fork）", "PSL 迁移（fork）"},
+		{"（fork）", ""},
+	}
+	for _, c := range cases {
+		if got := ForkTitle(c.in); got != c.want {
+			t.Errorf("ForkTitle(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	// A title at the cap is shortened so the mark survives, and the result is
+	// still within the cap.
+	long := strings.Repeat("长", TitleMaxRunes)
+	got := ForkTitle(long)
+	if !strings.HasSuffix(got, ForkTitleSuffix) {
+		t.Fatalf("a long title lost its fork mark: %q", got)
+	}
+	if n := len([]rune(got)); n > TitleMaxRunes {
+		t.Fatalf("the fork title has %d runes, over the cap of %d", n, TitleMaxRunes)
+	}
+	if NormalizeTitle(got) != got {
+		t.Fatalf("the fork title is not stable under normalisation: %q", got)
+	}
+}
+
+func TestForkDropsTheStarAndMarksTheTitle(t *testing.T) {
 	store, err := NewSessionStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -212,8 +241,13 @@ func TestForkDropsTheStarAndTheTitle(t *testing.T) {
 	if IsStarred(forked.Metadata) {
 		t.Error("the fork inherited the star")
 	}
-	if TitleOf(forked.Metadata) != "" {
-		t.Errorf("the fork inherited the title %q", TitleOf(forked.Metadata))
+	if got := TitleOf(forked.Metadata); got != "the original（fork）" {
+		t.Errorf("the fork's title is %q, want %q", got, "the original（fork）")
+	}
+	// The source keeps its own name.
+	source, _ := store.Load("20260101-000000")
+	if got := TitleOf(source.Metadata); got != "the original" {
+		t.Errorf("the source's title changed to %q", got)
 	}
 	if _, present := forked.Metadata[StarredAtKey]; present {
 		t.Error("the fork inherited starred_at")

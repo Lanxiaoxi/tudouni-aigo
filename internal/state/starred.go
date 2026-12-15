@@ -104,6 +104,32 @@ func NormalizeTitle(raw string) string {
 	return cleaned
 }
 
+// ForkTitleSuffix marks a fork's inherited title.
+const ForkTitleSuffix = "（fork）"
+
+// ForkTitle is the title a fork of a session named `title` starts with, or ""
+// when the source has none (the fork then reads as the generated preview).
+//
+// The source's name is shortened, never the suffix: a cap applied after the
+// suffix was added would cut it off and leave two rows with the same name, which
+// is the confusion the suffix exists to prevent. Forking a fork does not stack
+// suffixes — "x（fork）（fork）" says nothing the first one did not.
+func ForkTitle(title string) string {
+	base := NormalizeTitle(title)
+	if base == "" {
+		return ""
+	}
+	base = strings.TrimSpace(strings.TrimSuffix(base, ForkTitleSuffix))
+	if base == "" {
+		return ""
+	}
+	room := TitleMaxRunes - len([]rune(ForkTitleSuffix))
+	if runes := []rune(base); len(runes) > room {
+		base = strings.TrimSpace(string(runes[:room]))
+	}
+	return base + ForkTitleSuffix
+}
+
 // SetTitle writes a normalised title into a metadata block, or removes the key
 // when nothing is left. Clearing is the way back to the generated preview, so an
 // empty title is deleted rather than stored as "". It does not touch the disk.

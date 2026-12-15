@@ -324,8 +324,10 @@ func (s *SessionStore) SaveMetadata(session *Session) error {
 // The copy keeps the source's system message and metadata — the same prompt,
 // the same model choice — but none of the marks a person put on the *source*: not
 // its archived flag (a fork is a new, active conversation, and archiving would hide
-// it from the default list), not its star, and not its title, which names the
-// conversation it was chosen for. The fork falls back to the generated preview.
+// it from the default list) and not its star. A title is carried with a fork mark
+// (`ForkTitle`): the copy starts as the same conversation, so the person's name
+// still describes it, and the mark keeps the two rows apart in the list. A source
+// with no title leaves the fork on the generated preview.
 func (s *SessionStore) Fork(id, reply string, userBefore int) (string, error) {
 	if IsChildSessionID(id) {
 		return "", fmt.Errorf("%s", missingKey("store.fork_child", "name", id))
@@ -383,6 +385,9 @@ func (s *SessionStore) Fork(id, reply string, userBefore int) (string, error) {
 			continue
 		}
 		forked.Metadata[key] = value
+	}
+	if title := ForkTitle(TitleOf(source.Metadata)); title != "" {
+		forked.Metadata[TitleKey] = title
 	}
 	// The context ledger and the artifact bodies are **not** copied here: this
 	// package does not know what either one is. `runtime.ForkSession` wraps this
