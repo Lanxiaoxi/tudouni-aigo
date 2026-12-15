@@ -17,6 +17,8 @@ import { TokenNode, docToDraft, draftToContent, fragmentToDraft, offsetToPos, po
 import { GhostSuggest, setGhostText } from '@/components/chrome/ghostSuggest';
 import { registerComposer } from '@/components/chrome/composerBridge';
 import { handleComposerPaste } from '@/hooks/useClipboardPaste';
+import { runCommand, type CommandDef } from '@/commands';
+import { completionOf, slashCommandOf, slashMatches } from '@/components/chrome/slashMenu';
 
 /**
  * §1·7 The composer: a multi-line editor with a caret, history, and chips.
@@ -90,10 +92,24 @@ export function Composer() {
   // text is not the person's intent, so no ghost until it commits.
   const [caretAtEnd, setCaretAtEnd] = useState(true);
   const [composing, setComposing] = useState(false);
+
+  // The slash menu: up while the draft is a lone `/word` that names at least
+  // one command. Esc hides it for **that** draft only — typing on brings it back.
+  const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const slash = useMemo(() => {
+    if (blocked || composing || slashDismissed === draft) return null;
+    return slashMatches(draft);
+  }, [blocked, composing, slashDismissed, draft]);
+  // A new filter starts at the top; an index past the end would pick nothing.
+  useEffect(() => setSlashIndex(0), [draft]);
+
   const suggestion = useMemo(() => {
+    // The menu owns Tab while it is up, so the history ghost stays out of it.
+    if (slash !== null) return null;
     if (!promptCompletionEnabled || blocked || running || composing || composerNotice !== null || dragging || !caretAtEnd) return null;
     return suggestPrompt(draft, prompts);
-  }, [promptCompletionEnabled, blocked, running, composing, composerNotice, dragging, caretAtEnd, draft, prompts]);
+  }, [slash, promptCompletionEnabled, blocked, running, composing, composerNotice, dragging, caretAtEnd, draft, prompts]);
 
   /** The last string the editor itself produced — see the header. */
   const emitted = useRef<string>(draft);
@@ -101,8 +117,34 @@ export function Composer() {
   const pendingCaret = useRef<number | null>(null);
 
   // The editor's handlers are created once; they read the latest values here.
-  const live = useRef({ blocked, running, suggestion, submitDraft, historyNav, interrupt, setDraft });
-  live.current = { blocked, running, suggestion, submitDraft, historyNav, interrupt, setDraft };
+  const live = useRef({ blocked, running, suggestion, submitDraft, historyNav, interrupt, setDraft, slash, slashIndex, draft });
+  live.current = { blocked, running, suggestion, submitDraft, historyNav, interrupt, setDraft, slash, slashIndex, draft };
+
+  /**
+   * Run a command from the box. The draft is emptied first: the command may open
+   * a panel or a new session, and a `/word` left behind would reopen the menu.
+   */
+  function runSlash(cmd: CommandDef, arg?: string) {
+    live.current.setDraft('');
+    setSlashDismissed(null);
+    runCommand(cmd.id, arg);
+  }
+
+  /**
+   * Enter and the send button. The runtime has no slash commands — a `/compact`
+   * sent as a `user_message` is a question for the model — so a draft that is
+   * exactly a command is run here instead, the way the TUI and CLI do it.
+   */
+  function send() {
+    const now = live.current;
+    if (now.blocked) return;
+    const parsed = slashCommandOf(now.draft.trim());
+    if (parsed !== null) {
+      runSlash(parsed.cmd, parsed.arg);
+      return;
+    }
+    now.submitDraft();
+  }
 
   // Must be declared before `useEditor`: the editor is created synchronously on
   // the first render and the Placeholder extension calls its callback right
@@ -298,6 +340,45 @@ export function Composer() {
     const v = docToDraft(ed.state.doc);
     const { from: s, to: en } = selectionOf(ed);
 
+    // The slash menu claims ↑/↓, Tab, Enter and Esc while it is up.
+    if (now.slash !== null && !mod && !e.altKey) {
+      const count = now.slash.length;
+      const picked = now.slash[Math.min(now.slashIndex, count - 1)];
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        setSlashIndex((i) => (i + step + count) % count);
+        return true;
+      }
+      if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();
+        const text = completionOf(picked);
+        setValueAndCaret(text, text.length);
+        // A command that takes no argument is complete: hide the menu so the
+        // next Enter runs it rather than "picking" it again.
+        if (!picked.takesArg) setSlashDismissed(text);
+        return true;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        // A command that wants an argument is completed, not run bare, unless
+        // the person already typed its exact name.
+        if (picked.takesArg && now.draft.trim() !== picked.name) {
+          const text = completionOf(picked);
+          setValueAndCaret(text, text.length);
+        } else {
+          runSlash(picked);
+        }
+        return true;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSlashDismissed(now.draft);
+        return true;
+      }
+    }
+
     if (e.key === 'Tab' && !e.shiftKey && !mod && !e.altKey && now.suggestion !== null) {
       e.preventDefault();
       accept(false);
@@ -306,7 +387,7 @@ export function Composer() {
 
     if (e.key === 'Enter' && !e.shiftKey && !mod) {
       e.preventDefault();
-      now.submitDraft();
+      send();
       return true;
     }
 
@@ -383,6 +464,40 @@ export function Composer() {
             sentence they were put; there is no tray above the box. */}
         <EditorContent editor={editor} className="cp-input" aria-label={t('composer.placeholder')} />
 
+        {/* The slash menu floats above the box. The caret stays in the editor,
+            which owns the keys, so the list is a listbox the mouse can use and
+            the keyboard drives from the input. */}
+        {slash !== null ? (
+          <div className="cp-slash" role="listbox" aria-label={t('composer.slash.label')}>
+            {slash.map((cmd, i) => (
+              <div
+                key={cmd.id}
+                role="option"
+                aria-selected={i === slashIndex}
+                className="cp-slash-item"
+                data-active={i === slashIndex}
+                onMouseEnter={() => setSlashIndex(i)}
+                // mousedown, not click: a click would take focus out of the
+                // editor before the command runs.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  if (cmd.takesArg) {
+                    const text = completionOf(cmd);
+                    setValueAndCaret(text, text.length);
+                  } else {
+                    runSlash(cmd);
+                  }
+                }}
+              >
+                <span className="cmd-name">{cmd.name}</span>
+                <span className="cmd-desc">{t(cmd.descKey)}</span>
+                {cmd.argHint ? <span className="cmd-hint">{cmd.argHint}</span> : null}
+              </div>
+            ))}
+            <div className="cp-slash-foot">{t('composer.slash.keys')}</div>
+          </div>
+        ) : null}
+
         {/* The plus menu: files, skills, commands. The grid area decides where
             it sits, so there is one button, not two copies. */}
         <PlusMenu disabled={blocked} />
@@ -445,7 +560,7 @@ export function Composer() {
               <button
                 type="button"
                 className="cp-send"
-                onClick={submitDraft}
+                onClick={send}
                 // While the child is still starting there is no process for a
                 // message to reach; `submitDraft` guards the same for Enter.
                 disabled={blocked || !ready || draft.trim() === ''}

@@ -2370,6 +2370,9 @@ export const en = {
   'composer.label.note': '[note: {note}]',
   'composer.label.text': '[pasted text · {chars} chars]',
   'composer.hint.send': 'Enter sends · Shift+Enter newlines',
+  /** The slash menu above the composer: its accessible name and its key line. */
+  'composer.slash.label': 'Commands',
+  'composer.slash.keys': '↑↓ select · Tab complete · Enter run · Esc close',
   /* The running turn's toolbar sentence: what is happening, then how to stop it.
      The stop button beside it says the same thing by shape; this is the readable
      half, and the reason the hint area is not blank while a turn runs. */

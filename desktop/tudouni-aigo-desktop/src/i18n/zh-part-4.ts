@@ -381,6 +381,8 @@ export const zhPart4: Record<string, string> = {
   'composer.label.note': '[批注 {note}]',
   'composer.label.text': '[粘贴文本 · {chars} 字]',
   'composer.hint.send': 'Enter 发送 · Shift+Enter 换行',
+  'composer.slash.label': '命令',
+  'composer.slash.keys': '↑↓ 选择 · Tab 补全 · Enter 执行 · Esc 关闭',
   'composer.hint.streaming': '正在输出… Esc 停止',
   'composer.hint.modal': '运行时被一个弹窗挡住了——回答它才能继续',
   'composer.suggestAccept': '按 Tab 插入下一句，点击补全“{text}”',

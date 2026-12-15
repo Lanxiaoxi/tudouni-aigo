@@ -1614,6 +1614,76 @@
   line-height: 14px;
 }
 
+/* The slash menu: a list of commands floating above the box while the draft is
+   a lone `/word`. Positioned against the box (not the grid), so it neither
+   takes a grid area nor moves the box's fixed heights. The row look is the
+   command palette's, at the composer's width. */
+.composer .cp-box {
+  position: relative;
+}
+
+.composer .cp-slash {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: var(--z-popover);
+  max-height: 280px;
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-overlay);
+}
+
+.composer .cp-slash-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-compact);
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+
+.composer .cp-slash-item[data-active='true'] {
+  background: var(--accent-subtle);
+  color: var(--fg);
+}
+
+.composer .cp-slash-item .cmd-name {
+  flex: none;
+  font-family: var(--font-mono);
+  color: var(--fg);
+}
+
+.composer .cp-slash-item .cmd-desc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+}
+
+.composer .cp-slash-item .cmd-hint {
+  flex: none;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
+.composer .cp-slash-foot {
+  padding: 4px 8px 2px;
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 2px;
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
 .composer .cp-actions {
   grid-area: send;
   align-self: center;
