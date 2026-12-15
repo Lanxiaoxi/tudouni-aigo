@@ -81,6 +81,9 @@ const SUITES = [
   // The composer's slash completion: when the menu is up, and when a sent
   // draft is run as a command instead of reaching the model as prose.
   'slash-menu.test.ts',
+  // The row `/compact` draws while the summary is being written: replaced by
+  // the reply, removed by a refusal.
+  'compact-pending.test.ts',
   // The paste gesture's two lives: the chip drawn before the bridge answers, and
   // the path it becomes. The failure modes are all silent — a chip that never
   // ships, a send that carries a placeholder, a removed chip coming back — so

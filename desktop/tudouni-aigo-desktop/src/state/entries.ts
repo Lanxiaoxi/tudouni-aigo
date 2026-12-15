@@ -1333,6 +1333,24 @@ export function settleAbandonedTurn(entries: Entry[]): Entry[] {
   });
 }
 
+/**
+ * The payload of a `/compact` block whose answer has not arrived yet.
+ *
+ * Compared by identity, never by shape: the runtime cannot send this object,
+ * so a real `ui(compacted)` can never be mistaken for the placeholder.
+ */
+export const COMPACT_PENDING: { readonly pending: true } = Object.freeze({ pending: true });
+
+/** Whether `entry` is the placeholder `/compact` drew while it waits. */
+export function isCompactPending(entry: Entry): boolean {
+  return entry.kind === 'block' && entry.block === 'compact' && entry.payload === COMPACT_PENDING;
+}
+
+/** Drop the waiting `/compact` row: the runtime refused, so no result is coming. */
+export function dropCompactPending(entries: Entry[]): Entry[] {
+  return entries.some(isCompactPending) ? entries.filter((e) => !isCompactPending(e)) : entries;
+}
+
 /** Keep only the newest block of each kind, so a repeated `/status` does not
  *  pile up rows. */
 export function pushBlock(entries: Entry[], block: BlockKind, payload: unknown): Entry[] {

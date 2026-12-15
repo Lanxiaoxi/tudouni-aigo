@@ -6,7 +6,7 @@
  */
 import type { StoreContext } from '../storeContext';
 import type { AppStore } from '../storeShape';
-import { nextId } from '@/state/entries';
+import { COMPACT_PENDING, nextId, pushBlock } from '@/state/entries';
 import { refineSelectedNumbers } from '@/learn/refineTemplate';
 import { sendTo } from '@/runtime/bus';
 import { readRemoteRuntimeVersion } from '@/runtime/tauri';
@@ -330,7 +330,17 @@ export function modalsSlice(ctx: StoreContext): Pick<AppStore, 'answerPermission
       if (which === 'status') sendTo(key, { v: 1, t: 'status' });
       if (which === 'tools') sendTo(key, { v: 1, t: 'tools' });
       if (which === 'context') sendTo(key, { v: 1, t: 'context' });
-      if (which === 'compact') sendTo(key, { v: 1, t: 'compact' });
+      if (which === 'compact') {
+        // Compaction is a model round trip that also waits for a running turn
+        // to finish, so the answer can be many seconds away. Without a row now
+        // the click looks like it did nothing. The placeholder is a `compact`
+        // block on purpose: `pushBlock` replaces it with the `compacted` reply,
+        // and a refusal (`notice` code `compact`) removes it.
+        patchWith(key, (current) => ({
+          entries: pushBlock(current.entries, 'compact', COMPACT_PENDING),
+        }));
+        sendTo(key, { v: 1, t: 'compact' });
+      }
     },
 
     refreshContext() {

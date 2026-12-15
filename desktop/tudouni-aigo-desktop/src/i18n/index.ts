@@ -2196,6 +2196,8 @@ export const en = {
   'inblock.tools.title': 'Tools & permissions',
   'inblock.context.title': 'Context ledger',
   'inblock.compact.title': 'Compaction result',
+  /** Shown in the `/compact` block from the click until the result arrives. */
+  'inblock.compact.pending': 'Compacting the conversation… writing a summary with the model, this can take a while',
   'inblock.section': 'Group',
   'inblock.key': 'Key',
   'inblock.value': 'Value',

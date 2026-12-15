@@ -1,4 +1,5 @@
-import { X } from 'lucide-react';
+import { LoaderCircle, X } from 'lucide-react';
+import { COMPACT_PENDING } from '@/state/entries';
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import type { TKey, Translate } from '@/i18n';
@@ -450,6 +451,16 @@ function partLabel(key: string, t: Translate): string {
  *  deriving a number the runtime did not send, so before/after are shown. */
 function CompactBlock({ p }: { p: UiCompactedMsg }) {
   const t = useT();
+  // Drawn the moment `/compact` is sent, so the request is visible while the
+  // summary is being written; the reply replaces this row in place.
+  if ((p as unknown) === COMPACT_PENDING) {
+    return (
+      <div className="row caption muted" style={{ gap: 'var(--space-2)', alignItems: 'center' }} role="status">
+        <LoaderCircle size={13} className="sb-spinner" aria-hidden="true" />
+        <span>{t('inblock.compact.pending')}</span>
+      </div>
+    );
+  }
   const c = projectCompaction(p.compaction);
 
   if (!c) {

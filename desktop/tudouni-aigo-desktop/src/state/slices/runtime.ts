@@ -7,7 +7,7 @@
 import type { StoreContext } from '../storeContext';
 import type { AppStore } from '../storeShape';
 import { type CodeIntelSnapshot, type HooksSnapshot, type MemorySnapshot, type ProbeEffortSnapshot } from '@/protocol/types';
-import { applyDelta, applyFinalAnswer, clearStream, hasRunningTurn, lastStopReason, lastTurnHead, newTurnStartsFolded, nextId, pushBlock, reduceEvent, settleAbandonedTurn, type Entry, type LooseEvent, type NoteEntry } from '@/state/entries';
+import { applyDelta, applyFinalAnswer, clearStream, dropCompactPending, hasRunningTurn, lastStopReason, lastTurnHead, newTurnStartsFolded, nextId, pushBlock, reduceEvent, settleAbandonedTurn, type Entry, type LooseEvent, type NoteEntry } from '@/state/entries';
 import { mergeSkills, projectCompacted, projectContext, projectHistory, projectInit, projectMcpMsg, projectSessionList, projectSkillsMsg, projectState, projectStatus, projectToolsMsg } from '@/runtime/adapt';
 import { extractRefinePrompts } from '@/learn/refineTemplate';
 import { outcomeOfChildExit, outcomeOfTurnStatus } from '@/task/tasks';
@@ -1008,7 +1008,9 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
           // Workspace Dock asks the host directly.)
           patchWith(key, (current) => ({
             entries: [
-              ...current.entries,
+              // A `compact` notice is the refusal of a `/compact` (failed, or
+              // no session): the waiting row would otherwise spin for ever.
+              ...(msg.code === 'compact' ? dropCompactPending(current.entries) : current.entries),
               {
                 kind: 'note',
                 id: nextId('note'),

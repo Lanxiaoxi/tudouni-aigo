@@ -266,6 +266,7 @@ export const zhPart4: Record<string, string> = {
   'inblock.tools.title': '工具与权限',
   'inblock.context.title': '上下文账本',
   'inblock.compact.title': '压缩结果',
+  'inblock.compact.pending': '正在压缩上下文…模型正在写摘要，可能需要一会儿',
   'inblock.section': '分组',
   'inblock.key': '键',
   'inblock.value': '值',
