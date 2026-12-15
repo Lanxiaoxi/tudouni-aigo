@@ -384,6 +384,10 @@ func (s *SessionStore) Fork(id, reply string, userBefore int) (string, error) {
 		}
 		forked.Metadata[key] = value
 	}
+	// The context ledger and the artifact bodies are **not** copied here: this
+	// package does not know what either one is. `runtime.ForkSession` wraps this
+	// call and carries both, because a fork without them holds references to
+	// bodies that live under the source's id only.
 	forked.CreatedAt = float64(time.Now().Unix())
 	if err := s.Save(forked); err != nil {
 		return "", err

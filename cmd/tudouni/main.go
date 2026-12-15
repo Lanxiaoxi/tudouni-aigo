@@ -257,7 +257,7 @@ func run(argv []string) int {
 		}, func(id string, archived bool) error {
 			return booted.Store.Archive(id, archived)
 		}, booted.Store.EditMetadata, func(id, reply string, userBefore int) (string, error) {
-			return booted.Store.Fork(id, reply, userBefore)
+			return runtime.ForkSession(booted.Store, id, reply, userBefore)
 		}, opts.session, opts.autopilot, opts.stream, opts.debug)
 	}
 

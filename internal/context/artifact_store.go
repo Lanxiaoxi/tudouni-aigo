@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -406,6 +407,90 @@ func (s *ArtifactStore) Delete(artifactID string) bool {
 	_ = os.Remove(s.refPath(artifactID))
 	_ = s.saveManifestLocked()
 	return true
+}
+
+// CopyArtifactsDir copies every artifact of one session directory into
+// another, bodies and manifest both, and returns how many were copied.
+//
+// It exists for forking. A session's tool messages hold references only, and
+// the bodies live under the session's **own** id — so a copy of the messages
+// under a new id points at a directory with nothing in it, and every earlier
+// tool result becomes a reference the model can never follow. Nothing reports
+// that either: `Load` only lists bodies the manifest names, and an absent
+// manifest names none.
+//
+// Bodies are copied rather than hard-linked. A link would share one inode
+// between two sessions, and a body rewritten in one of them (a lost manifest
+// entry re-created under the same content-addressed name) would silently change
+// the other's history. Disk is the cheaper thing to spend.
+//
+// Ids are kept exactly. Re-creating through `Create` would re-derive them, and
+// a `-2` suffix the source assigned would not survive — the fork's references
+// would then name the wrong body. An id already present in the target is left
+// alone, so the call is idempotent.
+func CopyArtifactsDir(source, target string) (int, error) {
+	from := OpenArtifactStore(source, nil)
+	// Bodies that are already gone are not copied; the source reports them
+	// when it opens, and the fork inherits the same gap rather than a new one.
+	from.Load()
+	all := from.All()
+	if len(all) == 0 {
+		return 0, nil
+	}
+
+	to := OpenArtifactStore(target, nil)
+	to.mu.Lock()
+	defer to.mu.Unlock()
+	to.ensureLoadedLocked()
+
+	copied := 0
+	for _, artifact := range all {
+		if _, present := to.items[artifact.ID]; present {
+			continue
+		}
+		destination := to.refPath(artifact.ID)
+		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+			return copied, err
+		}
+		if err := copyFile(from.refPath(artifact.ID), destination); err != nil {
+			return copied, err
+		}
+		metadata := map[string]any{}
+		for key, value := range artifact.Metadata {
+			metadata[key] = value
+		}
+		artifact.Metadata = metadata
+		artifact.ContentRef = destination
+		to.items[artifact.ID] = artifact
+		to.order = append(to.order, artifact.ID)
+		key := dedupeKey(artifact.ContentRef, artifact.Source)
+		if _, taken := to.byKey[key]; !taken {
+			to.byKey[key] = artifact.ID
+		}
+		copied++
+	}
+	if copied == 0 {
+		return 0, nil
+	}
+	return copied, to.saveManifestLocked()
+}
+
+// copyFile writes a byte-for-byte copy of one body.
+func copyFile(source, destination string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // Get returns metadata. It does not read the body.
