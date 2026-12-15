@@ -99,6 +99,136 @@ const themeSpec = {
   '.cm-selectionMatch': { backgroundColor: 'var(--code-match)' },
   '&.cm-focused': { outline: 'none' },
   '.cm-panels': { backgroundColor: 'var(--bg-secondary)', color: 'var(--fg)' },
+  '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--border-subtle)' },
+
+  /* ---- search panel (Ctrl+F) ----
+   * CodeMirror's base theme draws the panel with a grey gradient button and the
+   * WebView's own checkbox, which is the one surface in the window still wearing
+   * browser chrome. These say it again in the app's tokens: the field is the
+   * transcript find box (`.find-input`), the buttons are `.btn-outline` at the
+   * compact height, the ticks are `check.css`'s box. The base theme's rules are
+   * the same specificity and mounted earlier, so every property it sets
+   * (notably `backgroundImage`) has to be named here to be replaced. */
+  '.cm-panel.cm-search': {
+    padding: '6px 36px 6px 10px',
+    fontFamily: 'var(--font-sans)',
+    fontSize: 'var(--text-caption)',
+    lineHeight: '1',
+  },
+  // The two rows (find / replace) are split by a `<br>`, which takes no box
+  // styles; the vertical margins on the controls are what space the rows.
+  '.cm-panel.cm-search > *': { verticalAlign: 'middle' },
+  '.cm-textfield': {
+    height: 'var(--control-h-compact)',
+    boxSizing: 'border-box',
+    width: '220px',
+    margin: '3px 6px 3px 0',
+    padding: '0 8px',
+    font: 'inherit',
+    fontSize: 'var(--text-caption)',
+    color: 'var(--fg)',
+    backgroundColor: 'var(--bg-card)',
+    border: '1px solid var(--border-strong)',
+    borderRadius: 'var(--radius-sm)',
+    outline: 'none',
+    transition: 'border-color var(--motion-fast) var(--ease-out)',
+  },
+  '.cm-textfield::placeholder': { color: 'var(--fg-faint)' },
+  '.cm-textfield:focus': { borderColor: 'var(--accent-border)' },
+  '.cm-button, .cm-button:active': {
+    height: 'var(--control-h-compact)',
+    boxSizing: 'border-box',
+    margin: '3px 4px 3px 0',
+    padding: '0 10px',
+    font: 'inherit',
+    fontSize: 'var(--text-caption)',
+    fontWeight: '500',
+    color: 'var(--fg-secondary)',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    border: '1px solid var(--border-strong)',
+    borderRadius: 'var(--radius-sm)',
+    cursor: 'pointer',
+    transition:
+      'background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out)',
+  },
+  '.cm-button:hover': {
+    color: 'var(--fg)',
+    backgroundColor: 'var(--bg-muted)',
+    borderColor: 'var(--fg-faint)',
+  },
+  '.cm-button:active': { filter: 'brightness(0.92)' },
+  '.cm-panel.cm-search label': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '5px',
+    margin: '0 10px 0 4px',
+    fontSize: 'var(--text-caption)',
+    color: 'var(--fg-secondary)',
+    cursor: 'pointer',
+    userSelect: 'none',
+  },
+  '.cm-panel.cm-search label:hover': { color: 'var(--fg)' },
+  '.cm-panel.cm-search input[type=checkbox]': {
+    appearance: 'none',
+    WebkitAppearance: 'none',
+    display: 'inline-grid',
+    placeContent: 'center',
+    flex: 'none',
+    width: '14px',
+    height: '14px',
+    margin: '0',
+    border: '1px solid var(--border-strong)',
+    borderRadius: 'var(--radius-xs)',
+    backgroundColor: 'var(--bg-card)',
+    cursor: 'pointer',
+    transition:
+      'background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out)',
+  },
+  '.cm-panel.cm-search label:hover input[type=checkbox]:not(:checked)': {
+    borderColor: 'var(--accent-border-strong)',
+  },
+  '.cm-panel.cm-search input[type=checkbox]::after': {
+    content: '""',
+    width: '3px',
+    height: '7px',
+    border: 'solid var(--fg-on-accent)',
+    borderWidth: '0 2px 2px 0',
+    rotate: '45deg',
+    translate: '0 -1px',
+    scale: '0',
+    transition: 'scale var(--motion-fast) var(--ease-out)',
+  },
+  '.cm-panel.cm-search input[type=checkbox]:checked': {
+    borderColor: 'var(--accent)',
+    backgroundColor: 'var(--accent)',
+  },
+  '.cm-panel.cm-search input[type=checkbox]:checked::after': { scale: '1' },
+  '.cm-panel.cm-search [name=close]': {
+    top: '6px',
+    right: '8px',
+    width: '22px',
+    height: '22px',
+    lineHeight: '20px',
+    fontSize: '16px',
+    color: 'var(--fg-muted)',
+    backgroundColor: 'transparent',
+    borderRadius: 'var(--radius-sm)',
+    cursor: 'pointer',
+  },
+  '.cm-panel.cm-search [name=close]:hover': {
+    color: 'var(--fg)',
+    backgroundColor: 'var(--bg-muted)',
+  },
+  // Matches in the document: the same pair the transcript find paints.
+  '.cm-searchMatch': {
+    backgroundColor: 'var(--code-match)',
+    outline: 'none',
+  },
+  '.cm-searchMatch.cm-searchMatch-selected': {
+    backgroundColor: 'var(--accent-subtle)',
+    outline: '1px solid var(--accent-border)',
+  },
 };
 const darkTheme = EditorView.theme(themeSpec, { dark: true });
 const lightTheme = EditorView.theme(themeSpec, { dark: false });
