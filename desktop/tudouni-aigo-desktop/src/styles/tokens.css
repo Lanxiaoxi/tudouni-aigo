@@ -405,6 +405,7 @@
   --code-string: #98C379;
   --code-function: #61AFEF;
   --code-line: rgba(255, 255, 255, 0.07);
+  --code-border: #2A3039;
   --code-hover: rgba(255, 255, 255, 0.08);
   --code-active-line: rgba(255, 255, 255, 0.04);
   --code-active-gutter: rgba(255, 255, 255, 0.06);
@@ -561,6 +562,10 @@
   --code-string: #246B29;
   --code-function: #2456C7;
   --code-line: #E1E6DE;
+  /* Outline of a transcript code block. `--code-bg` is only a few percent off
+     the page in this theme, so the block needs an edge to read as a block;
+     darker than `--code-line` (the in-block divider) on purpose. */
+  --code-border: #D0D8CC;
   --code-hover: rgba(26, 29, 33, 0.06);
   --code-active-line: #EBEDE9;
   --code-active-gutter: #E4E7E2;

@@ -499,6 +499,9 @@
 .md-codeblock {
   overflow: hidden;
   border-radius: var(--radius-md);
+  /* The light theme's code surface is nearly the page colour; the outline is
+     what separates the block from the prose around it. */
+  border: 1px solid var(--code-border);
 }
 
 .md-lang {
