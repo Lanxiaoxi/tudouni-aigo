@@ -24,8 +24,12 @@ const (
 	lockStaleAfter  = 30 * time.Second
 	lockWait        = 5 * time.Second
 	lockPollEvery   = 20 * time.Millisecond
-	renameAttempts  = 8
+	// Backoff doubles from renameRetryWait up to renameRetryCap: about 2s in
+	// total. A sync client (OneDrive) or a virus scanner that opened a freshly
+	// created directory holds it for hundreds of milliseconds, not a few.
+	renameAttempts  = 12
 	renameRetryWait = 15 * time.Millisecond
+	renameRetryCap  = 400 * time.Millisecond
 )
 
 type lock struct {

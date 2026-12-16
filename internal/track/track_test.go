@@ -116,6 +116,35 @@ func TestCreateMakesTheLayoutAndLoadsBack(t *testing.T) {
 	}
 }
 
+// Windows refuses to rename a directory while a sync client or scanner holds a
+// handle in it; Create must then fall back to building the Track in place.
+func TestCreateFallsBackWhenTheStagingRenameIsRefused(t *testing.T) {
+	store := newStore(t)
+	saved := renameStage
+	renameStage = func(from, to string) error {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: os.ErrPermission}
+	}
+	t.Cleanup(func() { renameStage = saved })
+
+	created := mustCreate(t, store, "test")
+	loaded, err := store.Load(created.ID)
+	if err != nil || loaded != created {
+		t.Fatalf("Load = %+v, %v; want %+v", loaded, err, created)
+	}
+	dir, _ := store.Dir(created.ID)
+	for _, sub := range []string{ContextDir, FilesDir} {
+		if info, err := os.Stat(filepath.Join(dir, sub)); err != nil || !info.IsDir() {
+			t.Errorf("%s was not created: %v", sub, err)
+		}
+	}
+	items, _ := os.ReadDir(store.TracksDir())
+	for _, item := range items {
+		if strings.HasPrefix(item.Name(), ".") {
+			t.Errorf("leftover %s", item.Name())
+		}
+	}
+}
+
 func TestLifecycleTransitions(t *testing.T) {
 	store := newStore(t)
 	now := time.Now()

@@ -174,14 +174,25 @@ func writeTrack(dir string, track Track) error {
 // later.
 func renameWithRetry(from, to string) error {
 	var err error
+	wait := renameRetryWait
 	for attempt := 0; attempt < renameAttempts; attempt++ {
 		if err = os.Rename(from, to); err == nil {
 			return nil
 		}
-		time.Sleep(renameRetryWait)
+		if attempt == renameAttempts-1 {
+			break
+		}
+		time.Sleep(wait)
+		if wait *= 2; wait > renameRetryCap {
+			wait = renameRetryCap
+		}
 	}
 	return err
 }
+
+// renameStage moves a staged Track directory into place. It is a variable so
+// tests can simulate a directory rename that Windows keeps refusing.
+var renameStage = renameWithRetry
 
 // Create makes a new active Track and returns its record.
 //
@@ -216,16 +227,45 @@ func (s *Store) Create(title string, now time.Time) (Track, error) {
 		if failure == nil {
 			failure = writeTrack(stage, track)
 		}
-		if failure == nil {
-			failure = renameWithRetry(stage, final)
-		}
 		if failure != nil {
 			os.RemoveAll(stage)
 			return Track{}, ErrorOf(failure)
 		}
+		if renameErr := renameStage(stage, final); renameErr != nil {
+			// Renaming a directory fails on Windows for as long as anything
+			// holds a handle inside it, and a sync client (OneDrive) or scanner
+			// may keep one on a brand-new directory well past any retry budget.
+			// Fall back to building in place: the record is written first, so
+			// the window in which a reader can see a record-less directory is
+			// one file write rather than the whole build.
+			os.RemoveAll(stage)
+			if err := createInPlace(final, track); err != nil {
+				return Track{}, newError(CodeIO, "could not create the Track directory (staging rename: %v): %v", renameErr, ErrorOf(err).Message)
+			}
+		}
 		return track, nil
 	}
 	return Track{}, newError(CodeIO, "could not find a free Track id")
+}
+
+// createInPlace builds a Track directly under its final name. os.Mkdir fails if
+// the name is taken, so it never adopts somebody else's directory.
+func createInPlace(final string, track Track) error {
+	if err := os.Mkdir(final, 0o755); err != nil {
+		return newError(CodeIO, "could not create the Track directory: %v", err)
+	}
+	failure := writeTrack(final, track)
+	if failure == nil {
+		failure = firstError(
+			os.Mkdir(filepath.Join(final, ContextDir), 0o755),
+			os.Mkdir(filepath.Join(final, FilesDir), 0o755),
+		)
+	}
+	if failure != nil {
+		os.RemoveAll(final)
+		return failure
+	}
+	return nil
 }
 
 // mutate runs one read-validate-write cycle on a Track's record under its lock.
