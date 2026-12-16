@@ -474,24 +474,28 @@
   color: var(--accent-tint-text);
 }
 
-.trk-foot {
+/* The injected-text card in the side column (it used to be a footer strip). */
+.trk-injected-card {
+  padding: var(--space-2);
+}
+
+.trk-injected-bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2);
-  flex: none;
-  padding: var(--space-2) var(--space-4);
-  border-top: 1px solid var(--lb-line);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
 }
 
 .trk-injected {
-  flex: 1 1 100%;
-  max-height: 260px;
+  margin-top: var(--space-2);
+  max-height: 320px;
   overflow: auto;
-  border: 1px solid var(--lb-line);
-  border-radius: var(--radius-md);
-  background: var(--lb-surface);
-  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-2);
+}
+
+.trk-injected .trk-pre {
+  padding: 0;
 }
 
 /* ---------------- the Tracks board ---------------- */
@@ -564,6 +568,12 @@
   font-size: var(--text-body);
   font-weight: 600;
   color: var(--fg);
+}
+
+/* The card's name is the thing being picked, so it reads a step above the
+   status pill and the facts under it. */
+.trk-card-name .trk-title-text {
+  font-size: var(--text-h1);
 }
 
 /* ---------------- dialogs ---------------- */
@@ -765,17 +775,6 @@
   background: var(--lb-hover);
 }
 
-.lb-trk-fold {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 22px;
-  color: var(--fg-faint);
-  cursor: pointer;
-}
-
 .lb-trk-name {
   display: flex;
   align-items: center;
@@ -805,13 +804,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.lb-trk-flag {
-  flex: none;
-  font-size: var(--text-caption);
-  font-weight: 400;
-  color: var(--warning-text);
 }
 
 .lb-trk-count {
@@ -862,8 +854,7 @@
 /* Narrow rail: the supporting detail goes first, the name never wraps. */
 @container (max-width: 240px) {
   .lb-trk-tag,
-  .lb-new-will,
-  .lb-trk-flag {
+  .lb-new-will {
     display: none;
   }
 }

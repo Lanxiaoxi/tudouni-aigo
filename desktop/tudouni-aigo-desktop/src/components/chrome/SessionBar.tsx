@@ -1,4 +1,4 @@
-import { LayoutGrid, Ticket as TicketIcon, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Search } from 'lucide-react';
+import { Layers, LayoutGrid, Ticket as TicketIcon, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Search } from 'lucide-react';
 import { railBlocked, selectBoardAvailable, useApp, useSessionField } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import { Fact, Tip } from '@/components/ui/kit';
@@ -175,6 +175,34 @@ export function SessionBar({ canFind }: { canFind: boolean }) {
     </Tip>
   );
 
+  /**
+   * The Tracks board's door, between the session board's and the ticket
+   * board's: the same square (`.sb-board`), the same gate and the same act as
+   * the workbench row (`toggleBoard('tracks')` + a fresh `track_list`). Its gate
+   * is `railBlocked` alone, like that row: the board reads files that outlive
+   * every session, and says itself when it is read-only.
+   *
+   * `sb-track` keeps the engaged turn off this glyph: `Layers` is a stack, and
+   * a quarter turn would stand it on its side.
+   */
+  const trackButton = (
+    <Tip label={t('track.board.openHint')}>
+      <button
+        type="button"
+        className={`sb-board sb-track${board === 'tracks' ? ' is-active' : ''}`}
+        aria-label={t('track.board.title')}
+        aria-pressed={board === 'tracks'}
+        disabled={blocked}
+        onClick={() => {
+          toggleBoard('tracks');
+          useApp.getState().requestTracks();
+        }}
+      >
+        <Layers size={14} />
+      </button>
+    </Tip>
+  );
+
   // The mirror of the left one, at the trailing edge — the same shape, the same
   // shortcut discipline, and the same label vocabulary, so the two read as a
   // pair rather than as two controls that happen to be square.
@@ -305,6 +333,7 @@ export function SessionBar({ canFind }: { canFind: boolean }) {
     <div className="sessionbar">
       {leftToggle}
       {boardButton}
+      {trackButton}
       {ticketButton}
       {facts}
       <SessionTrackTag />

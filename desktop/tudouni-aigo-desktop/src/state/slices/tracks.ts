@@ -131,7 +131,10 @@ export function tracksSlice(
     },
 
     openTrack(id, file = null) {
-      set({ trackOpen: { id, file } });
+      // Remember whether the Tracks board is where the person came from, so the
+      // view's back arrow returns there instead of to the conversation.
+      const fromBoard = get().board === 'tracks' || (get().board === 'track' && get().trackOpen?.fromBoard === true);
+      set({ trackOpen: { id, file, fromBoard } });
       get().setBoard('track');
       get().requestTracks(id);
     },

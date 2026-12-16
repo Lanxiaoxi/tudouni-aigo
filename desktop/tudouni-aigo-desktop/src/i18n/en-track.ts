@@ -55,6 +55,7 @@ export const enTrack = {
   'track.file.newFolder': 'New folder',
   'track.file.upload': 'Upload files',
   'track.file.rename': 'Rename',
+  'track.file.edit': 'Edit',
   'track.file.delete': 'Delete',
   'track.file.deleteConfirm': 'Press again to delete',
   'track.file.notInjected': 'Not injected',

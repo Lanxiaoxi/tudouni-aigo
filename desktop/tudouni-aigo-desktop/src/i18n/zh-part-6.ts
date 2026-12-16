@@ -48,6 +48,7 @@ export const zhPart6: Record<string, string> = {
   'track.file.newFolder': '新建文件夹',
   'track.file.upload': '上传文件',
   'track.file.rename': '重命名',
+  'track.file.edit': '编辑',
   'track.file.delete': '删除',
   'track.file.deleteConfirm': '再按一次确认删除',
   'track.file.notInjected': '未注入',

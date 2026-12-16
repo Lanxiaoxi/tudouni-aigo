@@ -281,7 +281,7 @@ export interface AppStore {
   tracks: Record<string, WorkspaceTracks>;
   /** The Track the Track view (oard === 'track') is showing, and the file to
    *  select in it. Not persisted: it is where the person is looking. */
-  trackOpen: { id: string; file: string | null } | null;
+  trackOpen: { id: string; file: string | null; fromBoard?: boolean } | null;
   /** The Track dialog on screen, if any. */
   trackDialog: TrackDialogState | null;
   /** The sentence the last failed Track act ended with, for the rail and the Track

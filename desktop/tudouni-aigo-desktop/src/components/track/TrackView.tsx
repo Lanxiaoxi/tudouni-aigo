@@ -15,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   ScrollText,
+  TextCursorInput,
   Trash2,
   TriangleAlert,
   Upload,
@@ -50,6 +51,8 @@ import {
 } from '@/track/files';
 import { describeTrackFailure, useMemberCounts, useTrackedRows, useTrackHost, useWorkspaceTracks } from './useTracks';
 import { TrackStatusDot, trackStatusKey } from './parts';
+import { useAnchoredMenu } from './RailTracks';
+import type { MenuItem } from '@/components/dock/ContextMenu';
 
 function codeOf(err: unknown): string | null {
   const code = (err as { code?: unknown } | null)?.code;
@@ -87,6 +90,16 @@ export function TrackView() {
   const [note, setNote] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [entry, setEntry] = useState<EntryAction | null>(null);
+  // A row's pencil opens the file in the editor (source mode), rather than
+  // only selecting it: `editRev` remounts the pane so a second press on the
+  // same Markdown file still lands in source mode.
+  const [editTarget, setEditTarget] = useState<string | null>(null);
+  const [editRev, setEditRev] = useState(0);
+  const editFile = (rel: string) => {
+    setSelected(rel);
+    setEditTarget(rel);
+    setEditRev((n) => n + 1);
+  };
   const writable = avail === 'ok' && summary?.status !== 'archived';
 
   useEffect(() => {
@@ -119,6 +132,15 @@ export function TrackView() {
     const result = await useApp.getState().trackAction(action, { trackId: id });
     setBusy(false);
     setNote(result.ok ? null : { tone: 'error', text: describeTrackFailure(t, result) });
+  }
+
+  // Back goes where the person came from: the Tracks board when the view was
+  // opened from it, otherwise the conversation.
+  function goBack() {
+    if (open?.fromBoard === true) {
+      setBoard('tracks');
+      requestTracks();
+    } else setBoard(null);
   }
 
   function startSession() {
@@ -168,7 +190,7 @@ export function TrackView() {
   if (open === null || avail === 'old') {
     return (
       <section className="trk-view">
-        <TrackHead title={t('track.title')} onBack={() => setBoard(null)} />
+        <TrackHead title={t('track.title')} onBack={goBack} />
         <div className="trk-empty">{t(avail === 'old' ? 'track.old.hint' : 'track.view.notFound')}</div>
       </section>
     );
@@ -177,7 +199,7 @@ export function TrackView() {
   if (summary === undefined) {
     return (
       <section className="trk-view">
-        <TrackHead title={t('track.title')} onBack={() => setBoard(null)} />
+        <TrackHead title={t('track.title')} onBack={goBack} />
         <div className="trk-empty">{tracks.loaded ? t('track.view.notFound') : t('track.view.loading')}</div>
       </section>
     );
@@ -186,7 +208,7 @@ export function TrackView() {
   if (summary.broken !== '') {
     return (
       <section className="trk-view">
-        <TrackHead title={summary.id} onBack={() => setBoard(null)} />
+        <TrackHead title={summary.id} onBack={goBack} />
         <div className="trk-empty">{t('track.view.broken', { reason: summary.broken })}</div>
       </section>
     );
@@ -199,7 +221,7 @@ export function TrackView() {
     <section className="trk-view" aria-label={summary.title}>
       <header className="trk-head">
         <Tip label={t('track.view.back')}>
-          <button type="button" className="trk-back" aria-label={t('track.view.back')} onClick={() => setBoard(null)}>
+          <button type="button" className="trk-back" aria-label={t('track.view.back')} onClick={goBack}>
             <ArrowLeft size={14} />
           </button>
         </Tip>
@@ -259,17 +281,8 @@ export function TrackView() {
               </button>
             </>
           )}
-          <Tip label={t('track.act.rename')}>
-            <button
-              type="button"
-              className="lb-icon"
-              aria-label={t('track.act.rename')}
-              disabled={!canAct}
-              onClick={() => useApp.getState().setTrackDialog({ kind: 'rename', trackId: id })}
-            >
-              <Pencil size={13} />
-            </button>
-          </Tip>
+          {/* Rename lives in the Track's own menu (the rail's group head and the
+              board's cards, right-click or `…`), not here. */}
         </div>
       </header>
 
@@ -302,6 +315,7 @@ export function TrackView() {
             detail={detail}
             selected={selected}
             onSelect={setSelected}
+            onEdit={editFile}
             canWrite={host.canWrite && writable}
             onEntry={setEntry}
           />
@@ -314,6 +328,7 @@ export function TrackView() {
             detail={detail}
             selected={selected}
             onSelect={setSelected}
+            onEdit={editFile}
             canWrite={host.canWrite && writable}
             onEntry={setEntry}
             onUpload={writable ? () => void upload() : undefined}
@@ -321,9 +336,10 @@ export function TrackView() {
           <div className="trk-preview">
             {selected !== null && detail !== undefined ? (
               <TrackFilePane
-                key={`${detail.id}:${selected}`}
+                key={`${detail.id}:${selected}:${editRev}`}
                 detail={detail}
                 rel={selected}
+                startInSource={editRev > 0 && editTarget === selected}
                 client={host.client as TrackFileClient | undefined}
                 canWrite={host.canWrite && writable}
                 onSaved={refresh}
@@ -402,30 +418,40 @@ export function TrackView() {
               </ul>
             )}
           </div>
+
+          {/* What is injected: a side card under "Recently changed" rather than
+              a footer strip under the whole view, so it sits with the other
+              facts about the Track instead of far from them. */}
+          <div className="trk-card trk-injected-card">
+            <div className="trk-injected-bar">
+              <button
+                type="button"
+                className="btn btn-ghost btn-compact"
+                aria-expanded={showInjected}
+                onClick={() => setShowInjected((on) => !on)}
+              >
+                <ScrollText size={12} />
+                {showInjected ? t('track.injected.hide') : t('track.injected.show')}
+              </button>
+              <Tip label={t('lb.refreshSessions')}>
+                <button type="button" className="lb-icon" aria-label={t('lb.refreshSessions')} onClick={refresh}>
+                  <RefreshCw size={12} />
+                </button>
+              </Tip>
+            </div>
+            {showInjected ? (
+              <div className="trk-injected">
+                <div className="trk-card-title">{t('track.injected.title')}</div>
+                <pre className="trk-pre mono">
+                  {detail?.injection_text !== undefined && detail.injection_text !== ''
+                    ? detail.injection_text
+                    : t('track.injected.empty')}
+                </pre>
+              </div>
+            ) : null}
+          </div>
         </aside>
       </div>
-
-      <footer className="trk-foot">
-        <button type="button" className="btn btn-ghost btn-compact" aria-expanded={showInjected} onClick={() => setShowInjected((on) => !on)}>
-          <ScrollText size={12} />
-          {showInjected ? t('track.injected.hide') : t('track.injected.show')}
-        </button>
-        <Tip label={t('lb.refreshSessions')}>
-          <button type="button" className="lb-icon" aria-label={t('lb.refreshSessions')} onClick={refresh}>
-            <RefreshCw size={12} />
-          </button>
-        </Tip>
-        {showInjected ? (
-          <div className="trk-injected">
-            <div className="trk-card-title">{t('track.injected.title')}</div>
-            <pre className="trk-pre mono">
-              {detail?.injection_text !== undefined && detail.injection_text !== ''
-                ? detail.injection_text
-                : t('track.injected.empty')}
-            </pre>
-          </div>
-        ) : null}
-      </footer>
 
       <ExplorerEntryDialog
         key={entry === null ? 'none' : `${entry.type}:${'path' in entry ? entry.path : entry.dir}`}
@@ -476,6 +502,7 @@ function TrackSectionTree({
   detail,
   selected,
   onSelect,
+  onEdit,
   canWrite,
   onEntry,
   onUpload,
@@ -488,6 +515,8 @@ function TrackSectionTree({
   detail: TrackDetail | undefined;
   selected: string | null;
   onSelect: (rel: string) => void;
+  /** Open a file straight in the editor (source mode). */
+  onEdit: (rel: string) => void;
   canWrite: boolean;
   onEntry: (action: EntryAction) => void;
   onUpload?: () => void;
@@ -495,6 +524,34 @@ function TrackSectionTree({
   const t = useT();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [armed, setArmed] = useState<string | null>(null);
+  // Right-click on a row: Edit / Rename / Delete. Rename lives here now that
+  // the row's pencil means "edit", as it does in every other file list.
+  const menu = useAnchoredMenu(title);
+  const rowMenu = (e: React.MouseEvent, node: TrackTreeNode) => {
+    e.preventDefault();
+    if (!canWrite) return;
+    const isDir = node.kind === 'dir';
+    const kind = isDir ? 'dir' : 'file';
+    const items: MenuItem[] = [];
+    if (!isDir) {
+      items.push({ id: 'edit', label: t('track.file.edit'), icon: <Pencil size={13} />, onSelect: () => onEdit(node.path) });
+    }
+    items.push({
+      id: 'rename',
+      label: t('track.file.rename'),
+      icon: <TextCursorInput size={13} />,
+      onSelect: () => onEntry({ type: 'rename', path: node.path, kind }),
+    });
+    items.push({
+      id: 'delete',
+      label: t('track.file.delete'),
+      icon: <Trash2 size={13} />,
+      danger: true,
+      separatorBefore: true,
+      onSelect: () => onEntry({ type: 'delete', path: node.path, kind }),
+    });
+    menu.openAt(e.clientX, e.clientY, items);
+  };
   const problems = useMemo(() => {
     const map = new Map<string, { injected: boolean; problem: string }>();
     for (const file of detail?.context_files ?? []) map.set(file.path, { injected: file.injected, problem: file.problem });
@@ -509,7 +566,11 @@ function TrackSectionTree({
       const unfit = flag !== undefined && !flag.injected;
       return (
         <div key={node.path}>
-          <div className={`trk-row${selected === node.path ? ' is-selected' : ''}`} style={{ paddingLeft: 6 + depth * 14 }}>
+          <div
+            className={`trk-row${selected === node.path ? ' is-selected' : ''}`}
+            style={{ paddingLeft: 6 + depth * 14 }}
+            onContextMenu={(e) => rowMenu(e, node)}
+          >
             <button
               type="button"
               className="trk-row-main"
@@ -528,14 +589,18 @@ function TrackSectionTree({
             </button>
             {canWrite ? (
               <span className="trk-row-actions">
-                <button
-                  type="button"
-                  className="lb-icon"
-                  aria-label={t('track.file.rename')}
-                  onClick={() => onEntry({ type: 'rename', path: node.path, kind: isDir ? 'dir' : 'file' })}
-                >
-                  <Pencil size={11} />
-                </button>
+                {!isDir ? (
+                  <Tip label={t('track.file.edit')}>
+                    <button
+                      type="button"
+                      className="lb-icon"
+                      aria-label={t('track.file.edit')}
+                      onClick={() => onEdit(node.path)}
+                    >
+                      <Pencil size={11} />
+                    </button>
+                  </Tip>
+                ) : null}
                 <button
                   type="button"
                   className={`lb-icon${armed === node.path ? ' is-armed' : ''}`}
@@ -590,6 +655,7 @@ function TrackSectionTree({
         </div>
       </div>
       {nodes.length === 0 ? <div className="trk-faint trk-pad">{empty}</div> : render(nodes, 0)}
+      {menu.node}
     </div>
   );
 }
@@ -609,17 +675,20 @@ function TrackFilePane({
   client,
   canWrite,
   onSaved,
+  startInSource = false,
 }: {
   detail: TrackDetail;
   rel: string;
   client: TrackFileClient | undefined;
   canWrite: boolean;
   onSaved: () => void;
+  /** Opened by a row's Edit: Markdown starts in source mode, not rendered. */
+  startInSource?: boolean;
 }) {
   const t = useT();
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const isMd = /\.(md|markdown)$/i.test(rel);
-  const [mode, setMode] = useState<'rendered' | 'source'>(isMd ? 'rendered' : 'source');
+  const [mode, setMode] = useState<'rendered' | 'source'>(isMd && !startInSource ? 'rendered' : 'source');
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<'conflict' | 'failed' | 'saved' | null>(null);

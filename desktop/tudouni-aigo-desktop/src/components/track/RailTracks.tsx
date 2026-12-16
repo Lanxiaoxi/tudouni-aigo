@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Ellipsis, FolderOpen, Pause, Pencil, Play, Plus, Archive, ArchiveRestore, Trash2 } from 'lucide-react';
+import { ChevronDown, Ellipsis, FolderOpen, Pause, Pencil, Play, Plus, Archive, ArchiveRestore, Trash2 } from 'lucide-react';
 import { ContextMenu, type MenuItem } from '@/components/dock/ContextMenu';
 import { Tip } from '@/components/ui/kit';
 import { useApp } from '@/state/store';
@@ -14,9 +14,11 @@ import { TrackStatusDot } from './parts';
    A small menu anchored under a button
    ============================================================ */
 
-/** `ContextMenu` wants viewport coordinates; a button's menu opens just under it. */
+/** `ContextMenu` wants viewport coordinates; a button's menu opens just under it,
+ *  a right-click's menu opens at the pointer (`openAt`). */
 export function useAnchoredMenu(label: string): {
   open: (anchor: HTMLElement, items: MenuItem[]) => void;
+  openAt: (x: number, y: number, items: MenuItem[]) => void;
   node: ReactNode;
 } {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -25,6 +27,7 @@ export function useAnchoredMenu(label: string): {
       const box = anchor.getBoundingClientRect();
       setMenu({ x: box.left, y: box.bottom + 2, items });
     },
+    openAt: (x, y, items) => setMenu({ x, y, items }),
     node:
       menu === null ? null : (
         <ContextMenu x={menu.x} y={menu.y} label={label} items={menu.items} onClose={() => setMenu(null)} />
@@ -54,7 +57,22 @@ export function trackLifecycleItems(
     },
   ];
   if (!can || track.broken !== '') return items;
+  if (track.status !== 'archived') {
+    // First after Open: starting a conversation is the most common thing a
+    // person wants from a Track's menu. The board is put away first so the new
+    // session lands in the column rather than under the Tracks view.
+    items.push({
+      id: 'newSession',
+      label: t('track.act.newSessionHint'),
+      icon: <Plus size={13} />,
+      onSelect: () => {
+        useApp.getState().setBoard(null);
+        void useApp.getState().newSession(track.id);
+      },
+    });
+  }
   items.push({
+    separatorBefore: true,
     id: 'rename',
     label: t('track.act.rename'),
     icon: <Pencil size={13} />,
@@ -198,26 +216,28 @@ export function TrackGroupHead({
   const menu = useAnchoredMenu(t('lb.track.menu'));
   const name = track.title || t('track.untitled');
   return (
-    <div className={`lb-trk-head is-${track.status}`}>
-      <button
-        type="button"
-        className="lb-trk-fold"
-        aria-expanded={!folded}
-        aria-label={t(folded ? 'lb.track.unfold' : 'lb.track.fold', { name })}
-        onClick={onToggle}
-      >
-        <ChevronRight size={12} className={`caret${folded ? '' : ' caret-open'}`} />
-      </button>
+    <div
+      className={`lb-trk-head is-${track.status}`}
+      // The same menu as the `…` button, at the pointer: without this the
+      // webview's own Back / Refresh / Print menu is what a right-click shows.
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (disabled) return;
+        menu.openAt(e.clientX, e.clientY, trackLifecycleItems(t, track, can, onProblem));
+      }}
+    >
+      {/* The whole name area is the fold toggle (no separate caret). Opening
+          the Track view is in the menu (right-click or `…`). */}
       <button
         type="button"
         className="lb-trk-name"
-        title={name}
-        disabled={disabled}
-        onClick={() => useApp.getState().openTrack(track.id)}
+        title={t(folded ? 'lb.track.unfold' : 'lb.track.fold', { name })}
+        aria-expanded={!folded}
+        onClick={onToggle}
       >
         <TrackStatusDot status={track.status} />
+        {/* No "paused" word: the status dot (a hollow ring) already says it. */}
         <span className="lb-trk-title">{name}</span>
-        {track.status === 'paused' ? <span className="lb-trk-flag">{t('lb.track.paused')}</span> : null}
       </button>
       <span className="lb-trk-count">{count}</span>
       <span className="lb-trk-actions">
@@ -264,10 +284,7 @@ export function FixedGroupHead({
 }) {
   return (
     <div className="lb-trk-head is-fixed">
-      <button type="button" className="lb-trk-fold" aria-expanded={!folded} aria-label={label} onClick={onToggle}>
-        <ChevronRight size={12} className={`caret${folded ? '' : ' caret-open'}`} />
-      </button>
-      <button type="button" className="lb-trk-name" onClick={onToggle}>
+      <button type="button" className="lb-trk-name" aria-expanded={!folded} onClick={onToggle}>
         <span className="lb-trk-title">{label}</span>
       </button>
       <span className="lb-trk-count">{count}</span>

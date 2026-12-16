@@ -548,6 +548,13 @@
   transform: rotate(180deg);
 }
 
+/* The Tracks door wears `.sb-board` but not the grid's turn: `Layers` is a
+   stack, and a quarter turn stands it on its side. Same specificity as the
+   grid's rule above, so source order is what lets this one win. */
+.sessionbar .sb-board.is-active.sb-track svg {
+  transform: none;
+}
+
 /* **Engaged, not merely hovered.** While the board holds the column the button
    is the way back to the transcript, so it has to say so — the same idiom as
    the rail's foot (`.lb-foot-btn.is-active`) and, before either, `Ctrl+L`'s own
