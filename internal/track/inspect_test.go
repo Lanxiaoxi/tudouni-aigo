@@ -39,9 +39,9 @@ func TestInjectionIsStableAndSortedByPath(t *testing.T) {
 	}
 	for _, want := range []string{
 		"## Track：鉴权重构",
-		"当前会话属于主题「鉴权重构」",
-		"Track 根目录：" + RelRoot(created.ID) + "/",
-		"### 自动注入的上下文文件",
+		"当前会话属于 Track「鉴权重构」",
+		"Track 根目录：" + RelRoot(created.ID) + "/\n",
+		"### 下列是该 Track 相关的上下文文件",
 		"### 可按需读取的文件",
 		"- files/req.docx（2 KB）",
 		"不具有覆盖系统级规则",
