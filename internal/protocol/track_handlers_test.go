@@ -151,8 +151,33 @@ func TestRequiredKeysForTheTrackMessages(t *testing.T) {
 	if keys := RequiredKeys[InTrackBind]; len(keys) != 3 || keys[2] != "track" {
 		t.Errorf("track_bind requires %v", keys)
 	}
-	if PROTOCOL != 24 {
-		t.Errorf("PROTOCOL = %d; Tracks are protocol 24", PROTOCOL)
+	if PROTOCOL < 25 {
+		t.Errorf("PROTOCOL = %d; Track request ids arrived in 25", PROTOCOL)
+	}
+}
+
+// Every answer to a Track request echoes its request_id, the refusals sent as
+// notices included; a request without one gets answers without one.
+func TestTrackAnswersEchoTheRequestID(t *testing.T) {
+	for name, message := range map[string]map[string]any{
+		"list":           {"v": VERSION, "t": InTrackList, "request_id": "r1"},
+		"action":         {"v": VERSION, "t": InTrackAction, "action": "create", "title": "t", "request_id": "r1"},
+		"bind":           {"v": VERSION, "t": InTrackBind, "track": "tr-aaaa-bbbbbb", "request_id": "r1"},
+		"bind no key":    {"v": VERSION, "t": InTrackBind, "request_id": "r1"},
+		"action no verb": {"v": VERSION, "t": InTrackAction, "request_id": "r1"},
+	} {
+		answer := onlyMessage(t, driveServer(t, &trackStub{}, message))
+		if got, _ := String(answer, "request_id"); got != "r1" {
+			t.Errorf("%s: request_id = %q in %v", name, got, answer)
+		}
+	}
+	answer := onlyMessage(t, driveServer(t, &stubRuntime{}, map[string]any{"v": VERSION, "t": InTrackList, "request_id": "r2"}))
+	if got, _ := String(answer, "request_id"); got != "r2" {
+		t.Errorf("unsupported runtime: request_id = %q", got)
+	}
+	answer = onlyMessage(t, driveServer(t, &trackStub{}, map[string]any{"v": VERSION, "t": InTrackList}))
+	if _, present := answer["request_id"]; present {
+		t.Errorf("an answer to a request without an id carries one: %v", answer)
 	}
 }
 
@@ -167,6 +192,8 @@ func TestTheTrackMessagesSatisfyTheirSchemas(t *testing.T) {
 		{"v": VERSION, "t": InTrackAction, "action": "archive", "track_id": "tr-aaaa-bbbbbb"},
 		{"v": VERSION, "t": InTrackBind, "track": "tr-aaaa-bbbbbb"},
 		{"v": VERSION, "t": InTrackBind, "track": nil},
+		{"v": VERSION, "t": InTrackBind, "track": nil, "request_id": "r1"},
+		{"v": VERSION, "t": InTrackList, "request_id": "r1"},
 	} {
 		kind, _ := String(message, "t")
 		spec, ok := inbound[kind]

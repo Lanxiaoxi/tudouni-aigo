@@ -116,8 +116,20 @@ export const ENVELOPE_VERSION = 1;
  * **24** is Track, the topic-level context layer (docs/design/track.md,
  * track-contract.md): `track_list` / `track_action` / `track_bind` in, the
  * `track` kind on the `ui` channel, `init.track`, `sessions.items[].track_id`.
+ *
+ * **25** makes Track answers addressable: an optional `request_id` on the three
+ * Track messages, echoed on the `ui(track)` / `notice(code=track)` that answers
+ * it; a refused bind carries `bound: null`; a verb that happened answers with
+ * `changed` and never `error`.
  */
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
+
+/**
+ * The first protocol that echoes `request_id` on Track answers. From it on, an
+ * answer settles only the request it names; below it the desktop falls back to
+ * matching the oldest waiter of the same kind.
+ */
+export const TRACK_REQUEST_ID_MIN_PROTOCOL = 25;
 
 /**
  * The first protocol that understands the Track messages. A runtime below it
@@ -1817,6 +1829,8 @@ export interface UiTrackMsg {
   changed?: { track_id: string; action: TrackActionKind } | null;
   bound?: { id: string; title: string; status: TrackStatus } | null;
   error?: { code: string; message: string } | null;
+  /** The `request_id` of the request this answers (protocol 25), when it had one. */
+  request_id?: string;
 }
 
 export type UiMsg =
@@ -1878,6 +1892,8 @@ export interface NoticeMsg {
   code: string;
   /** Already written for a person; display verbatim. */
   text: string;
+  /** Only on `code=track` (protocol 25): the request this refusal answers. */
+  request_id?: string;
 }
 
 export interface SessionListItem {
@@ -2134,14 +2150,14 @@ export type FrontendMsg =
     }
   /** Ask for the workspace's Tracks (`ui(track)`); with `track_id`, that Track's
    *  detail too. Gate on protocol 24. */
-  | { v: number; t: 'track_list'; track_id?: string }
+  | { v: number; t: 'track_list'; track_id?: string; request_id?: string }
   /** One Track lifecycle verb (protocol 24). `create` takes `title`; `rename` takes
    *  `track_id` and `title`; the rest take `track_id`. The answer is a `ui(track)`
    *  with `changed` (or `error`). Never optimistic: the desktop draws what comes back. */
-  | { v: number; t: 'track_action'; action: TrackActionKind; track_id?: string; title?: string }
+  | { v: number; t: 'track_action'; action: TrackActionKind; track_id?: string; title?: string; request_id?: string }
   /** Move this session into a Track, or out of it. **The `track` key must be
    *  present** — `null` is "move out"; a message without it is refused. */
-  | { v: number; t: 'track_bind'; track: string | null }
+  | { v: number; t: 'track_bind'; track: string | null; request_id?: string }
   /** Ask for the hooks panel's whole snapshot (`ui(hooks)`). Gate on protocol 16. */
   | { v: number; t: 'hooks_list' }
   /** Write the user's hooks file. One verb, the whole document: a per-field verb

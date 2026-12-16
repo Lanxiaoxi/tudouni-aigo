@@ -274,7 +274,7 @@ func (s *Store) mutate(id string, now time.Time, edit func(*Track) error) (Track
 	if err != nil {
 		return Track{}, err
 	}
-	lk, err := acquire(dir, lockWait)
+	lk, err := s.acquire(id, lockWait)
 	if err != nil {
 		return Track{}, err
 	}
@@ -341,7 +341,7 @@ func (s *Store) Delete(id string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	lk, err := acquire(dir, lockWait)
+	lk, err := s.acquire(id, lockWait)
 	if err != nil {
 		return err
 	}

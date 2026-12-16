@@ -778,7 +778,8 @@
     "fields": {
       "v": {"type": "integer", "const": 1},
       "t": {"type": "string", "const": "track_list"},
-      "track_id": {"type": "string", "doc": "可选。要详情的 Track。缺省或 null 只回列表。"}
+      "track_id": {"type": "string", "doc": "可选。要详情的 Track。缺省或 null 只回列表。"},
+      "request_id": {"type": "string", "doc": "可选（protocol 25）。前端自选的请求号，原样回显在回答它的 `ui(track)` / `notice(code=track)` 上，用来把回答对到请求。"}
     },
     "required": ["v", "t"]
   },
@@ -787,7 +788,7 @@
     "doc": [
       "`create`（要 `title`）；`rename`（要 `track_id`、`title`）；`pause`（active→paused）；`resume`（paused→active）；`archive`（active 或 paused→archived）；`reopen`（archived→active）；`delete`（**只对 archived**，删整个目录）。",
       "其他组合以 `bad_state` 拒绝。标题 trim 后 1~80 个字符，不含换行或其他控制字符。id 形如 `tr-<毫秒 base36>-<6 位 [a-z0-9]>`，由 runtime 在 `create` 时生成。",
-      "状态迁移在 Track 自己的 `.lock`（跨进程）下「读最新 → 校验 → 临时文件 + rename」，所以两个会话同时操作同一个 Track 只有一个会成功。成员会话**不在这里维护**：它们的 metadata 里只有一个引用，下一轮请求时读到新状态。",
+      "状态迁移在这个 Track 的操作系统文件锁（`.tudouni/tracks/.locks/<id>.lock`，LockFileEx / flock，持有者崩溃即释放）下「读最新 → 校验 → 临时文件 + rename」，所以两个会话同时操作同一个 Track 只有一个会成功。成员会话**不在这里维护**：它们的 metadata 里只有一个引用，下一轮请求时读到新状态。",
       "Track 的内容文件（`context/`、`files/`）不经这条消息：前端用通用的工作区文件能力写，agent 的文件工具对 `.tudouni/` 只读。"
     ],
     "fields": {
@@ -795,12 +796,13 @@
       "t": {"type": "string", "const": "track_action"},
       "action": {"type": "string", "enum": ["create", "rename", "pause", "resume", "archive", "reopen", "delete"]},
       "track_id": {"type": "string", "doc": "除 `create` 外必填。"},
-      "title": {"type": "string", "doc": "`create` 和 `rename` 必填。"}
+      "title": {"type": "string", "doc": "`create` 和 `rename` 必填。"},
+      "request_id": {"type": "string", "doc": "可选（protocol 25）。原样回显，见 `track_list.request_id`。"}
     },
     "required": ["v", "t", "action"]
   },
   "track_bind": {
-    "summary": "**把这个会话放进一个 Track，或移出来**（protocol 24）。成功后 checkpoint，回 `ui(track)` 带 `bound`。",
+    "summary": "**把这个会话放进一个 Track，或移出来**（protocol 24）。成功后只写 metadata 记录（不写消息，所以一轮进行中也安全），回 `ui(track)` 带 `bound`；**失败的回答也带 `bound: null`**（protocol 25 起）。",
     "doc": [
       "`track` 键**必须在**：id = 加入，`null` = 移出。缺省被拒（回 `notice(code=\"track\", level=warn)`），**不当成移出**：猜错的代价是一个会话悄悄丢了主题上下文。",
       "加入一个不存在、损坏或 archived 的 Track 被拒（`ui(track).error`）；paused 可以加入。对已在的 Track 重发是幂等的，不写盘。",
@@ -810,7 +812,8 @@
     "fields": {
       "v": {"type": "integer", "const": 1},
       "t": {"type": "string", "const": "track_bind"},
-      "track": {"type": "string", "nullable": true, "doc": "要加入的 Track id，或 `null`（移出）。"}
+      "track": {"type": "string", "nullable": true, "doc": "要加入的 Track id，或 `null`（移出）。"},
+      "request_id": {"type": "string", "doc": "可选（protocol 25）。原样回显，见 `track_list.request_id`。"}
     },
     "required": ["v", "t", "track"]
   },

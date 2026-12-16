@@ -18,6 +18,8 @@ import { selectDefaultTrackId } from '../selectors/tracks';
 import {
   activeTrackWs,
   awaitTrackAnswer,
+  echoesTrackRequestId,
+  newTrackRequestId,
   trackFactsOf,
   trackWsOfBucket,
 } from '../trackLanding';
@@ -72,13 +74,17 @@ export function tracksSlice(
       if (refused !== null || a.kind !== 'ok' || ws === null) {
         return refused ?? { ok: false, reason: 'offline' };
       }
-      const answer = awaitTrackAnswer('action', ws);
+      // A runtime that echoes `request_id` gets one, and only the answer naming it
+      // settles this action; an older one is matched by kind and workspace.
+      const requestId = echoesTrackRequestId(s.sessions[a.key]) ? newTrackRequestId() : null;
+      const answer = awaitTrackAnswer('action', ws, requestId);
       sendTo(a.key, {
         v: 1,
         t: 'track_action',
         action,
         ...(args?.trackId !== undefined ? { track_id: args.trackId } : {}),
         ...(args?.title !== undefined ? { title: args.title } : {}),
+        ...(requestId !== null ? { request_id: requestId } : {}),
       });
       const result = await answer;
       // The answer carries the Track it changed; the whole list is asked for again
@@ -93,10 +99,16 @@ export function tracksSlice(
       const protocol = bucket.session?.protocol ?? 0;
       if (protocol > 0 && protocol < 24) return { ok: false, reason: 'old' };
       if (!bucket.ready) return { ok: false, reason: 'offline' };
-      const answer = awaitTrackAnswer('bind', key);
+      const requestId = echoesTrackRequestId(bucket) ? newTrackRequestId() : null;
+      const answer = awaitTrackAnswer('bind', key, requestId);
       // `track` is always on the message: `null` is "move out", and the runtime
       // refuses a bind without the key rather than reading it as a move out.
-      sendTo(key, { v: 1, t: 'track_bind', track: trackId });
+      sendTo(key, {
+        v: 1,
+        t: 'track_bind',
+        track: trackId,
+        ...(requestId !== null ? { request_id: requestId } : {}),
+      });
       const result = await answer;
       if (result.ok) rememberTrack(trackWsOfBucket(bucket), trackId);
       return result;

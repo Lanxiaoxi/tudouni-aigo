@@ -1011,7 +1011,7 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
         }
 
         case 'notice': {
-          landTrackNotice(key, msg.code, msg.text);
+          landTrackNotice(bucket, key, msg);
           // Notices go to the stream verbatim. (A `files` notice used to also
           // release the old Files panel's spinner; that panel is gone, and the
           // Workspace Dock asks the host directly.)

@@ -262,6 +262,11 @@ const MaxContextFilesForTest = track.MaxContextFiles
 
 func TestTrackBindRules(t *testing.T) {
 	r, tracks, store := trackRuntime(t)
+	// A bind writes only the metadata record, so the session needs a file to
+	// append it to; a session with none keeps the bind in memory until its first
+	// save (SaveMetadata's rule, and the same as --track).
+	r.SessionValue.Append(map[string]any{"role": "user", "content": "hi"})
+	r.Checkpoint()
 	active := newTrack(t, tracks, "active")
 	paused := newTrack(t, tracks, "paused")
 	archived := newTrack(t, tracks, "archived")
@@ -321,6 +326,86 @@ func TestTrackBindRules(t *testing.T) {
 	}
 	if r.trackInit() != nil {
 		t.Errorf("init.track after unbind = %v", r.trackInit())
+	}
+}
+
+// A refused bind still answers with the `bound` key (null beside `error`): the key
+// is how a front end knows the message is the answer to its bind.
+func TestARefusedBindCarriesTheBoundKey(t *testing.T) {
+	r, tracks, _ := trackRuntime(t)
+	archived := newTrack(t, tracks, "archived")
+	_, _ = tracks.Apply(archived.ID, track.ActionArchive, time.Now())
+	for name, body := range map[string]map[string]any{
+		"archived":  r.TrackBind(archived.ID, false),
+		"missing":   r.TrackBind("tr-gone-abcdef", false),
+		"malformed": r.TrackBind("../x", false),
+	} {
+		if value, present := body["bound"]; !present || value != nil || body["error"] == nil {
+			t.Errorf("%s: answer = %v", name, body)
+		}
+	}
+	r.SessionValue = nil
+	if body := r.TrackBind("tr-gone-abcdef", false); !hasNilBound(body) || body["error"] == nil {
+		t.Errorf("no session: answer = %v", body)
+	}
+}
+
+// A session with no file yet keeps the bind in memory, and its first save writes it.
+func TestABindOnASessionWithNoFileLandsWithTheFirstSave(t *testing.T) {
+	r, tracks, store := trackRuntime(t)
+	created := newTrack(t, tracks, "T")
+	bindTo(t, r, created.ID)
+	if store.Exists(r.SessionIDValue) {
+		t.Fatal("a bind created the session file on its own")
+	}
+	r.SessionValue.Append(map[string]any{"role": "user", "content": "hi"})
+	r.Checkpoint()
+	loaded, err := store.Load(r.SessionIDValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref, ok := state.LoadTrackRef(loaded.Metadata); !ok || ref.ID != created.ID {
+		t.Errorf("the first save lost the bind: %+v", ref)
+	}
+}
+
+func hasNilBound(body map[string]any) bool {
+	value, present := body["bound"]
+	return present && value == nil
+}
+
+// A bind in the middle of a turn writes the metadata record and nothing else: the
+// half step (an assistant tool_calls whose results are not in) must not reach the
+// file ahead of the agent's own checkpoint.
+func TestABindMidTurnDoesNotWriteTheHalfStep(t *testing.T) {
+	r, tracks, store := trackRuntime(t)
+	created := newTrack(t, tracks, "T")
+	r.SessionValue.Append(map[string]any{"role": "user", "content": "hi"})
+	r.Checkpoint()
+	r.SessionValue.Append(map[string]any{"role": "assistant", "content": "",
+		"tool_calls": []any{map[string]any{"id": "c1"}}})
+
+	bindTo(t, r, created.ID)
+	loaded, err := store.Load(r.SessionIDValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Messages) != 1 {
+		t.Errorf("the file holds %d messages after a mid-turn bind, want 1", len(loaded.Messages))
+	}
+	if ref, ok := state.LoadTrackRef(loaded.Metadata); !ok || ref.ID != created.ID {
+		t.Errorf("the binding is not on disk: %+v", ref)
+	}
+
+	if body := r.TrackBind("", true); body["error"] != nil {
+		t.Fatalf("unbind: %v", body)
+	}
+	loaded, _ = store.Load(r.SessionIDValue)
+	if len(loaded.Messages) != 1 {
+		t.Errorf("the file holds %d messages after a mid-turn unbind, want 1", len(loaded.Messages))
+	}
+	if _, ok := state.LoadTrackRef(loaded.Metadata); ok {
+		t.Error("the unbind is not on disk")
 	}
 }
 

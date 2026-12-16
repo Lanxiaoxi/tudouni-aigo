@@ -13,7 +13,7 @@
  *     the oldest waiter of the same kind and scope; that is exact for the one
  *     person pressing one button at a time and a harmless early release for two.
  */
-import type { UiTrackMsg } from '@/protocol/types';
+import { TRACK_REQUEST_ID_MIN_PROTOCOL, type UiTrackMsg } from '@/protocol/types';
 import {
   projectSessionTrack,
   type SessionTrack,
@@ -83,24 +83,42 @@ interface Waiter {
   kind: 'action' | 'bind';
   /** The workspace key (action) or the session key (bind). */
   scope: string;
+  /** The `request_id` sent with the request (protocol 25), or `null` for an older
+   *  runtime, which echoes nothing and is matched by kind and scope instead. */
+  requestId: string | null;
   resolve: (result: TrackResult) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
 let waiters: Waiter[] = [];
+let nextRequest = 0;
 
 /** How long an unanswered request is waited for. */
 export const TRACK_ANSWER_MS = 10_000;
 
+/** A fresh `request_id`. Unique per window, which is all the echo needs: the
+ *  runtime only hands it back on the connection it came in on. */
+export function newTrackRequestId(): string {
+  nextRequest += 1;
+  return `trq-${Date.now().toString(36)}-${nextRequest}`;
+}
+
+/** Whether the runtime behind a bucket echoes `request_id` on Track answers. */
+export function echoesTrackRequestId(bucket: { session?: { protocol?: number } | null } | undefined): boolean {
+  return (bucket?.session?.protocol ?? 0) >= TRACK_REQUEST_ID_MIN_PROTOCOL;
+}
+
 export function awaitTrackAnswer(
   kind: Waiter['kind'],
   scope: string,
+  requestId: string | null = null,
   ms: number = TRACK_ANSWER_MS,
 ): Promise<TrackResult> {
   return new Promise<TrackResult>((resolve) => {
     const waiter: Waiter = {
       kind,
       scope,
+      requestId,
       resolve,
       timer: setTimeout(() => {
         waiters = waiters.filter((item) => item !== waiter);
@@ -111,14 +129,27 @@ export function awaitTrackAnswer(
   });
 }
 
-/** Resolve the oldest waiter of this kind and scope. `false` when none waited. */
-export function settleTrackWaiter(kind: Waiter['kind'], scope: string, result: TrackResult): boolean {
-  const waiter = waiters.find((item) => item.kind === kind && item.scope === scope);
+function settle(waiter: Waiter | undefined, result: TrackResult): boolean {
   if (waiter === undefined) return false;
   waiters = waiters.filter((item) => item !== waiter);
   clearTimeout(waiter.timer);
   waiter.resolve(result);
   return true;
+}
+
+/** Resolve the waiter that sent `requestId`. An id nobody waits for any more (it
+ *  timed out) settles nothing, which is the point: it cannot release a newer one. */
+export function settleTrackRequest(requestId: string, result: TrackResult): boolean {
+  return settle(waiters.find((item) => item.requestId === requestId), result);
+}
+
+/** Legacy matching for a runtime below 25: the oldest id-less waiter of this kind
+ *  and scope. `false` when none waited. */
+export function settleTrackWaiter(kind: Waiter['kind'], scope: string, result: TrackResult): boolean {
+  return settle(
+    waiters.find((item) => item.kind === kind && item.scope === scope && item.requestId === null),
+    result,
+  );
 }
 
 /** Test seam: drop every waiter without resolving it. */
@@ -201,35 +232,69 @@ export function landTrack(ctx: StoreContext, key: string, msg: UiTrackMsg): void
     }));
   }
 
-  // The key being present is the statement: `bound: null` is "moved out", and an
-  // absent key is an answer about something else.
+  const error = projectTrackError(msg.error);
+  const refused: TrackResult | null =
+    error === null ? null : { ok: false, reason: 'refused', code: error.code, message: error.message };
+
+  // The key being present is the statement: this answers a bind. `bound: null` is
+  // "moved out" when there is no error, and a refused bind (protocol 25) when there
+  // is one, which must leave the session's binding as it was.
   if ('bound' in msg) {
-    const next = projectSessionTrack(msg.bound);
-    ctx.patch(key, { track: next });
-    const workspace = bucket.session?.workspace ?? bucket.workspace;
-    if (bucket.sessionId !== null && bucket.sessionId !== '') {
-      rewriteSavedTrack(ctx, workspace, bucket.remoteWorkspaceId, bucket.sessionId, next?.id ?? null);
+    if (refused === null) {
+      const next = projectSessionTrack(msg.bound);
+      ctx.patch(key, { track: next });
+      const workspace = bucket.session?.workspace ?? bucket.workspace;
+      if (bucket.sessionId !== null && bucket.sessionId !== '') {
+        rewriteSavedTrack(ctx, workspace, bucket.remoteWorkspaceId, bucket.sessionId, next?.id ?? null);
+      }
     }
-    settleTrackWaiter('bind', key, { ok: true, trackId: next?.id ?? null });
+    const result: TrackResult = refused ?? { ok: true, trackId: projectSessionTrack(msg.bound)?.id ?? null };
+    if (typeof msg.request_id === 'string') settleTrackRequest(msg.request_id, result);
+    else if (!echoesTrackRequestId(bucket)) settleTrackWaiter('bind', key, result);
     return;
   }
 
-  const error = projectTrackError(msg.error);
-  if (error !== null) {
-    const refused: TrackResult = { ok: false, reason: 'refused', code: error.code, message: error.message };
-    // A refusal names no request. A pending action is the likelier subject; a
-    // pending bind on this very connection is the other.
-    if (ws === null || !settleTrackWaiter('action', ws, refused)) settleTrackWaiter('bind', key, refused);
+  // `changed` is the statement that the verb happened. An `error` beside it (a
+  // runtime below 25 that could not read the detail afterwards) is not a refusal:
+  // reporting it as one makes a person retry a create that already succeeded.
+  const result: TrackResult | null = msg.changed
+    ? { ok: true, trackId: msg.changed.track_id ?? null }
+    : refused;
+  if (result === null) return;
+
+  if (typeof msg.request_id === 'string') {
+    settleTrackRequest(msg.request_id, result);
     return;
   }
-  if (msg.changed && ws !== null) {
-    settleTrackWaiter('action', ws, { ok: true, trackId: msg.changed.track_id ?? null });
+  // From 25 on an answer without an id answers a request that sent none (a list
+  // refresh): it updates the list above and settles nothing.
+  if (echoesTrackRequestId(bucket)) return;
+  // Legacy: guess the subject. A pending action is the likelier one, a pending
+  // bind on this very connection the other (a runtime below 25 refuses a bind
+  // without the `bound` key).
+  if (msg.changed) {
+    if (ws !== null) settleTrackWaiter('action', ws, result);
+    return;
   }
+  if (ws === null || !settleTrackWaiter('action', ws, result)) settleTrackWaiter('bind', key, result);
 }
 
-/** A `notice(code=track)`: the runtime's refusal of a bind that carried no
- *  `ui(track)` (a missing `track` key, an archived or unknown Track). */
-export function landTrackNotice(key: string, code: string, text: string): void {
-  if (code !== 'track') return;
-  settleTrackWaiter('bind', key, { ok: false, reason: 'refused', message: text });
+/** A `notice(code=track)`: a refusal sent before the runtime was asked anything (a
+ *  malformed message, no session, no Track support). From 25 on it names the
+ *  request; below it, it can only be a bind's (the legacy reading). */
+export function landTrackNotice(
+  bucket: { session?: { protocol?: number } | null } | undefined,
+  key: string,
+  msg: { code: string; text: string; request_id?: string },
+): void {
+  if (msg.code !== 'track') return;
+  const result: TrackResult = { ok: false, reason: 'refused', message: msg.text };
+  if (typeof msg.request_id === 'string') {
+    settleTrackRequest(msg.request_id, result);
+    return;
+  }
+  // A 25+ runtime's id-less track notice is about the Track itself (missing,
+  // over its limit), not an answer to anything.
+  if (echoesTrackRequestId(bucket)) return;
+  settleTrackWaiter('bind', key, result);
 }

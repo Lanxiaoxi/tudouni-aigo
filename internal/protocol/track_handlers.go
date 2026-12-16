@@ -23,15 +23,28 @@ import (
 // None of them waits for a running turn. The Track directory is read fresh on
 // every request and the session's own reference is written under the metadata
 // lock, so the worst a mid-turn bind does is take effect from the next request.
+//
+// Every answer, the notices included, echoes the request's `request_id` when it
+// carried one. The answers share one kind and arrive on a connection that may have
+// several Track requests in flight (a create, a focus refresh, a bind), and without
+// the echo a front end can only guess which request a refusal is about.
 func (s *Server) handleTrack(message map[string]any) {
+	requestID, _ := message["request_id"].(string)
+	notice := func(text string) {
+		payload := map[string]any{"v": VERSION, "t": OutNotice, "level": "warn", "code": "track", "text": text}
+		if requestID != "" {
+			payload["request_id"] = requestID
+		}
+		s.Send(payload)
+	}
 	runtime := s.current()
 	if runtime == nil {
-		s.notice("warn", "track", i18n.T("channels.track.no_session"))
+		notice(i18n.T("channels.track.no_session"))
 		return
 	}
 	service, ok := runtime.(TrackService)
 	if !ok {
-		s.notice("warn", "track", i18n.T("channels.track.unsupported"))
+		notice(i18n.T("channels.track.unsupported"))
 		return
 	}
 	kind, _ := String(message, "t")
@@ -41,7 +54,7 @@ func (s *Server) handleTrack(message map[string]any) {
 	case InTrackList:
 		id, problem := optionalString(message, "track_id")
 		if problem != "" {
-			s.notice("warn", "track", i18n.T("channels.track.needs_string", "field", problem))
+			notice(i18n.T("channels.track.needs_string", "field", problem))
 			return
 		}
 		body = service.TrackList(id)
@@ -49,7 +62,7 @@ func (s *Server) handleTrack(message map[string]any) {
 	case InTrackAction:
 		action, present := String(message, "action")
 		if !present || action == "" {
-			s.notice("warn", "track", i18n.T("channels.track.needs_action"))
+			notice(i18n.T("channels.track.needs_action"))
 			return
 		}
 		id, problem := optionalString(message, "track_id")
@@ -60,14 +73,14 @@ func (s *Server) handleTrack(message map[string]any) {
 			}
 		}
 		if problem != "" {
-			s.notice("warn", "track", i18n.T("channels.track.needs_string", "field", problem))
+			notice(i18n.T("channels.track.needs_string", "field", problem))
 			return
 		}
 
 	case InTrackBind:
 		raw, present := message["track"]
 		if !present {
-			s.notice("warn", "track", i18n.T("channels.track.bind_missing"))
+			notice(i18n.T("channels.track.bind_missing"))
 			return
 		}
 		if raw == nil {
@@ -76,7 +89,7 @@ func (s *Server) handleTrack(message map[string]any) {
 		}
 		id, isString := raw.(string)
 		if !isString || id == "" {
-			s.notice("warn", "track", i18n.T("channels.track.bind_needs_id"))
+			notice(i18n.T("channels.track.bind_needs_id"))
 			return
 		}
 		body = service.TrackBind(id, false)
@@ -88,6 +101,9 @@ func (s *Server) handleTrack(message map[string]any) {
 	envelope := map[string]any{"v": VERSION, "t": OutUI, "kind": UITrack}
 	for key, value := range body {
 		envelope[key] = value
+	}
+	if requestID != "" {
+		envelope["request_id"] = requestID
 	}
 	s.Send(envelope)
 }

@@ -898,7 +898,7 @@ agent 只能改、删 `author=agent` 的条目；上限超出、id 不存在、�
 - `note_ops`：agent 的写操作日志，每条 `{op_id, op, note_id, text, at_ms}`（`remove` 时 `text` 为 `null`），按时间先后，
   最多保留最近 50 条（`state.MaxTicketNoteOps`）。对账时按 `op_id` 去重，和 `reports`、`turn_ends` 按 `at_ms` 合并。
 
-### 3.17 `track_list` / `track_action` / `track_bind` / `ui(track)` / `init.track` —— Track（protocol 24）
+### 3.17 `track_list` / `track_action` / `track_bind` / `ui(track)` / `init.track` —— Track（protocol 24，`request_id` 等见 25）
 
 Track 是工作区与会话之间的**主题上下文层**：一个目录 `<workspace>/.tudouni/tracks/<id>/`，里面 `track.json`（runtime 持有的生命周期记录）、
 `context/`（其中的文本文件**每轮注入**给每个成员会话）、`files/`（只列清单）。成员关系**只存在会话 metadata 里**（`track` 键，
@@ -918,7 +918,7 @@ Track 内容由人（桌面端走工作区文件能力）维护，agent 要改�
 | `rename` | 任意 | 状态不变 |
 | `delete` | 只有 archived | 删整个目录 |
 
-其他组合以 `bad_state` 拒绝。写入在 Track 自己的 `.lock`（跨进程，`O_EXCL`）下「读最新 → 校验 → 临时文件 + rename」。**`track.json` 损坏**（不是 JSON、schema 不对、id 与目录名不符、status 未知、标题不合法）：
+其他组合以 `bad_state` 拒绝。写入在这个 Track 的操作系统文件锁（`.tudouni/tracks/.locks/<id>.lock`，LockFileEx / flock；持有者崩溃即由内核释放，没有「陈旧锁」可接管；锁文件从不删除）下「读最新 → 校验 → 临时文件 + rename」。**`track.json` 损坏**（不是 JSON、schema 不对、id 与目录名不符、status 未知、标题不合法）：
 它仍出现在列表里，`{id: <目录名>, broken: "<原因>"}`，不猜测、不修复、不参与注入，生命周期动作对它回 `broken`。
 
 **入站。**
@@ -927,9 +927,13 @@ Track 内容由人（桌面端走工作区文件能力）维护，agent 要改�
 | --- | --- | --- |
 | `track_list` | `{"v":1,"t":"track_list","track_id"?}` | 回 `ui(track)`；带 `track_id` 时附 `detail` |
 | `track_action` | `{"v":1,"t":"track_action","action","track_id"?,"title"?}` | `action` ∈ `create`（要 `title`）/ `rename`（要 `track_id`、`title`）/ `pause` / `resume` / `archive` / `reopen` / `delete`。回 `ui(track)`：成功带 `changed`（和 `detail`，`delete` 除外），失败带 `error` |
-| `track_bind` | `{"v":1,"t":"track_bind","track": string \| null}` | `track` 键**必须在**，缺省被拒（`notice(warn, code=track)`），不当成移出。绑定不存在 / 损坏 / archived 的 Track 被拒（`ui(track).error`），paused 可以。成功后 checkpoint，回 `ui(track)` 带 `bound` |
+| `track_bind` | `{"v":1,"t":"track_bind","track": string \| null}` | `track` 键**必须在**，缺省被拒（`notice(warn, code=track)`），不当成移出。绑定不存在 / 损坏 / archived 的 Track 被拒（`ui(track).error`），paused 可以。成功后只追加 metadata 记录（**不 checkpoint**：一轮进行中最后一条可能是还没拿到结果的 `tool_calls`），回 `ui(track)` 带 `bound`；**失败也带 `bound: null`**（protocol 25） |
 
 三条都不等当前这一轮，runtime 低于 24 静默忽略它们，前端据 `init.protocol >= 24` 才发。
+
+**`request_id`（protocol 25）。** 三条都可以带一个可选的字符串 `request_id`；回答它的 `ui(track)` 或 `notice(code=track)` 原样回显。一条连接上可能同时有几个 Track 请求在途（create、焦点刷新、bind），回答又是同一种 kind，没有它前端只能猜。不带就不回显。前端对 `init.protocol >= 25` 的 runtime 只按 `request_id` 结算等待，不带 `request_id` 的回答只更新列表。
+
+**成功以 `changed` 为准（protocol 25）。** `track_action` 的动词已生效、但之后读详情失败时，回答带 `changed`、`detail: null`，**不带 `error`**：前端把 `error` 读成「没发生」，人会重试，create 就会建出第二个。
 
 **出站 `ui(track)`。**
 
@@ -938,8 +942,9 @@ Track 内容由人（桌面端走工作区文件能力）维护，agent 要改�
  "tracks":[TrackSummary...],
  "detail": TrackDetail | null,
  "changed": {"track_id","action"} | null,
- "bound": {"id","title","status"} | null,   // 只在回应 track_bind 时出现；null = 已移出（或失败，看 error）
- "error": {"code","message"} | null}
+ "bound": {"id","title","status"} | null,   // 只在回应 track_bind 时出现（失败也在）；null = 已移出（或失败，看 error）
+ "error": {"code","message"} | null,
+ "request_id": string}                       // protocol 25，只在请求带了时出现
 ```
 
 `TrackSummary` = `{id, title, status, created_at_ms, updated_at_ms, archived_at_ms (0 表示无), context_file_count, context_bytes, resource_file_count, resource_bytes, broken ("" 正常)}`。

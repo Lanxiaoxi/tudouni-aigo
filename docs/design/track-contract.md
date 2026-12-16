@@ -9,13 +9,14 @@
   track.json   {"schema":1,"id","title","status","created_at_ms","updated_at_ms","archived_at_ms"?}
   context/     递归注入的文本文件
   files/       只列清单
-  .lock        生命周期写锁（跨进程）
+
+<workspace>/.tudouni/tracks/.locks/<id>.lock   生命周期写锁（跨进程，OS 文件锁）
 ```
 
 - id：`tr-<unix ms base36>-<6 位 [a-z0-9] 随机>`，校验 `^tr-[a-z0-9]{4,16}-[a-z0-9]{6}$`。
 - title：trim 后 1..80 个字符，不允许换行。
 - 状态迁移：`pause` active→paused；`resume` paused→active；`archive` active|paused→archived；`reopen` archived→active；`delete` 只在 archived 下，删整个目录。其他组合拒绝（`bad_state`）。
-- `track.json` 写入：取 `.lock`，读最新 → 校验 → 临时文件 + rename。
+- `track.json` 写入：对 `.locks/<id>.lock` 取 OS 排他锁（Windows `LockFileEx`，其他平台 `flock`），读最新 → 校验 → 临时文件 + rename。锁由内核在持有者句柄关闭（含崩溃）时释放，没有「陈旧锁接管」——旧的 `O_EXCL` + 过期删除方案在两个等待者同时判过期时会让两边都拿到锁。锁文件放在 Track 目录外，因为 `delete` 持锁时要 rename 整个目录，Windows 不允许 rename 内部有打开句柄的目录；锁文件从不删除（删掉一个别人正在等的锁文件会让第三方锁到同名新文件）。
 - 损坏的 `track.json`：列表里出现一项 `{id: <目录名>, broken: "<原因>"}`，不猜测状态，不参与注入。
 
 ## 2. 上限（`internal/track/limits.go`，桌面端镜像）
@@ -38,7 +39,7 @@
 
 `--track <id>`：只对新建会话生效。和 `--session` 同时出现时忽略并在 init 之后发 `notice(level=warn, code=track)`。id 不存在或 archived：不绑定，发 notice。
 
-## 5. 协议（`PROTOCOL = 24`）
+## 5. 协议（`PROTOCOL = 24`；`request_id` 与回答规则修正为 25）
 
 ### 入站
 
@@ -46,7 +47,9 @@
 | --- | --- | --- |
 | `track_list` | `{"v":1,"t":"track_list","track_id"?: string}` | 回一条 `ui(track)`；带 `track_id` 时附 `detail` |
 | `track_action` | `{"v":1,"t":"track_action","action","track_id"?,"title"?}` | action ∈ `create`（要 title）/`rename`（要 track_id、title）/`pause`/`resume`/`archive`/`reopen`/`delete`。成功后回 `ui(track)`（`changed` 填上，`detail` 是被操作的那个，`delete` 除外）；失败回 `ui(track)` 带 `error` |
-| `track_bind` | `{"v":1,"t":"track_bind","track": string \| null}` | `track` 键必须在，缺失拒绝（`notice code=track`）。绑定 archived / 不存在的被拒。成功后 checkpoint，回 `ui(track)`（`bound` 填上）|
+| `track_bind` | `{"v":1,"t":"track_bind","track": string \| null}` | `track` 键必须在，缺失拒绝（`notice code=track`）。绑定 archived / 不存在的被拒。成功后只追加 metadata 记录（不 checkpoint，一轮进行中也安全），回 `ui(track)`（`bound` 填上；失败也带 `bound: null`）|
+
+三条都可带可选的 `request_id`（protocol 25），回答它的 `ui(track)` / `notice(code=track)` 原样回显；前端对 25+ 的 runtime 只按它结算等待。`track_action` 的动词生效后读详情失败：带 `changed`、`detail: null`，不带 `error`。
 
 ### 出站 `ui(track)`
 
@@ -56,10 +59,11 @@
  "detail": TrackDetail | null,
  "changed": {"track_id","action"} | null,
  "bound": {"id","title","status"} | null | 省略,
- "error": {"code","message"} | null}
+ "error": {"code","message"} | null,
+ "request_id": string | 省略}
 ```
 
-`bound`：只在回应 `track_bind` 时出现（键在即表示这一条是绑定结果；值 `null` 表示已移出）。
+`bound`：只在回应 `track_bind` 时出现，失败的回答也在（键在即表示这一条是绑定结果；值 `null` 表示已移出，或者失败，看 `error`）。
 
 `TrackSummary`：
 ```

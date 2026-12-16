@@ -62,9 +62,6 @@ const (
 	ContextDir = "context"
 	// FilesDir holds the files that are only listed.
 	FilesDir = "files"
-	// LockFile serialises lifecycle writes across processes.
-	LockFile = ".lock"
-
 	// SchemaVersion is what track.json's `schema` must say.
 	SchemaVersion = 1
 )

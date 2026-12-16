@@ -221,12 +221,13 @@ func (r *Runtime) TrackAction(action, trackID, title string) map[string]any {
 	}
 	body["changed"] = map[string]any{"track_id": changedID, "action": action}
 	if track.Action(action) != track.ActionDelete {
-		detail, detailErr := r.trackDetail(changedID)
-		if detailErr != nil {
-			body["error"] = track.ErrorOf(detailErr).Wire()
-			return body
+		// The verb has already happened. A detail that cannot be read afterwards
+		// (the directory moved, a file is locked) is left null rather than
+		// reported as `error`: a front end reads `error` as "it did not happen",
+		// and a person told that retries a create and gets two Tracks.
+		if detail, detailErr := r.trackDetail(changedID); detailErr == nil {
+			body["detail"] = detail
 		}
-		body["detail"] = detail
 	}
 	return body
 }
@@ -287,8 +288,17 @@ func (r *Runtime) runTrackAction(action track.Action, id, title string) (string,
 // session bound to one of those would be told "no context" every request. Paused
 // is allowed, by design (a paused Track only changes the *default* for new
 // sessions).
+//
+// The answer always carries the `bound` key, failures included (null beside
+// `error`): the key is what tells a front end this message answers a bind, so a
+// refusal without it would read as an unrelated list.
+//
+// The edit is saved with SaveMetadata, never a checkpoint: a bind may arrive in
+// the middle of a turn, and a checkpoint would also write the messages, among them
+// an assistant `tool_calls` whose results are not in yet (see EditSessionMeta).
 func (r *Runtime) TrackBind(trackID string, unbind bool) map[string]any {
 	body := r.trackBody()
+	body["bound"] = nil
 	if r.SessionValue == nil {
 		body["error"] = (&track.Error{Code: track.CodeBadRequest, Message: "no session is mounted"}).Wire()
 		return body
@@ -298,9 +308,8 @@ func (r *Runtime) TrackBind(trackID string, unbind bool) map[string]any {
 		r.meta().Write(func(metadata map[string]any) { changed = state.ClearTrackRef(metadata) })
 		if changed {
 			r.resetTrackProblem()
-			r.Checkpoint()
+			r.saveTrackRef()
 		}
-		body["bound"] = nil
 		return body
 	}
 	if r.Tracks == nil {
@@ -323,10 +332,21 @@ func (r *Runtime) TrackBind(trackID string, unbind bool) map[string]any {
 	})
 	if changed {
 		r.resetTrackProblem()
-		r.Checkpoint()
+		r.saveTrackRef()
 	}
 	body["bound"] = track.Brief(record.ID, record.Title, string(record.Status))
 	return body
+}
+
+// saveTrackRef writes the metadata record and nothing else. A session with no file
+// yet keeps the edit in memory until its first save, which is SaveMetadata's rule.
+func (r *Runtime) saveTrackRef() {
+	if r.Store == nil {
+		return
+	}
+	if err := r.Store.SaveMetadata(r.SessionValue); err != nil {
+		warn("%s", i18n.T("save.failed", "what", "saving the session", "problem", err.Error()))
+	}
 }
 
 // --- --track at start-up -----------------------------------------------------

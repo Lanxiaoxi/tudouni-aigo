@@ -229,7 +229,16 @@ const VERSION = 1
 // joins a **new** session at start-up. Additive: a runtime below 24 ignores the
 // three messages and sends neither field, so a front end gates the feature on this
 // number and reads a missing `track_id` as null.
-const PROTOCOL = 24
+//
+// 25 makes Track answers addressable and honest. `track_list` / `track_action` /
+// `track_bind` take an optional `request_id`, echoed on the `ui(track)` or
+// `notice(code=track)` that answers it, so a front end with several Track requests
+// in flight on one connection matches answers by id instead of by guess. A refused
+// `track_bind` now carries `bound: null` like a successful one. A `track_action`
+// whose verb happened but whose detail could not be read afterwards answers with
+// `changed` and a null `detail`, never `error`. Additive: a runtime below 25 sends
+// no `request_id`, and a front end falls back to its old matching for it.
+const PROTOCOL = 25
 
 // Message keys used by every envelope.
 const (

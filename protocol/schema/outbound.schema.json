@@ -554,7 +554,11 @@
       "changed": {
         "type": "object",
         "nullable": true,
-        "doc": "**只有 kind=track 有**。`track_action` 成功时是 `{track_id, action}`（`create` 时 `track_id` 是新生成的 id），其余回应是 `null`。"
+        "doc": "**只有 kind=track 有**。`track_action` 成功时是 `{track_id, action}`（`create` 时 `track_id` 是新生成的 id），其余回应是 `null`。**`changed` 非空就是动作已生效**：动作之后读详情失败时 `detail` 为 `null`，不写 `error`（protocol 25 起）。"
+      },
+      "request_id": {
+        "type": "string",
+        "doc": "**只有 kind=track 有**（protocol 25）。触发这条回答的请求带了 `request_id` 时原样回显，否则缺省。前端靠它把回答对到请求；缺省的回答（旧 runtime、或前端没带）只更新列表，不结算任何等待。"
       },
       "bound": {
         "type": "object",
@@ -607,7 +611,8 @@
       "t": {"type": "string", "const": "notice"},
       "level": {"type": "string", "enum": ["info", "warn"]},
       "code": {"type": "string"},
-      "text": {"type": "string"}
+      "text": {"type": "string"},
+      "request_id": {"type": "string", "doc": "protocol 25 起，**只有 code=track** 且触发它的请求带了 `request_id` 时才有：原样回显，说明这条拒绝回答的是哪一个请求。"}
     },
     "required": ["v", "t", "level", "code", "text"]
   },

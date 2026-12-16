@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -245,9 +246,12 @@ func TestDeleteOnlyWorksOnArchivedTracks(t *testing.T) {
 	if err := store.Delete(created.ID, time.Now()); codeOf(err) != CodeNotFound {
 		t.Errorf("a second delete: %v", err)
 	}
+	// The lock folder stays by design (lock files are never removed); nothing else may.
 	items, _ := os.ReadDir(store.TracksDir())
-	if len(items) != 0 {
-		t.Errorf("the tracks directory still holds %d entries", len(items))
+	for _, item := range items {
+		if item.Name() != LocksDir {
+			t.Errorf("the tracks directory still holds %s", item.Name())
+		}
 	}
 }
 
@@ -359,19 +363,95 @@ func TestConcurrentTransitionsLeaveOneConsistentRecord(t *testing.T) {
 	}
 }
 
-func TestAStaleLockIsTakenOver(t *testing.T) {
+// A lock file left behind (by a crash, or simply by an earlier verb: lock files
+// are never removed) holds nothing: only a live handle does.
+func TestALeftoverLockFileDoesNotBlock(t *testing.T) {
 	store := newStore(t)
 	created := mustCreate(t, store, "t")
-	dir, _ := store.Dir(created.ID)
-	lockPath := filepath.Join(dir, LockFile)
-	_ = os.WriteFile(lockPath, []byte("1\n1\nold\n"), 0o644)
-	old := time.Now().Add(-time.Hour)
-	_ = os.Chtimes(lockPath, old, old)
+	path := store.lockPath(created.ID)
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.WriteFile(path, []byte("1\n1\nold\n"), 0o644)
 	if _, err := store.Apply(created.ID, ActionPause, time.Now()); err != nil {
-		t.Fatalf("a dead holder's lock blocked the verb: %v", err)
+		t.Fatalf("a leftover lock file blocked the verb: %v", err)
 	}
-	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
-		t.Errorf("the lock was not released: %v", err)
+	// The lock folder is not a Track.
+	rows, err := store.List()
+	if err != nil || len(rows) != 1 || rows[0].Broken != "" {
+		t.Errorf("List = %+v, %v", rows, err)
+	}
+}
+
+// A held lock makes a second claimant wait and then give up with `locked`; it is
+// the OS lock, so this holds within one process too.
+func TestAHeldLockRefusesAndReleasingFreesIt(t *testing.T) {
+	store := newStore(t)
+	created := mustCreate(t, store, "t")
+	held, err := store.acquire(created.ID, lockWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.acquire(created.ID, 60*time.Millisecond); codeOf(err) != CodeLocked {
+		t.Fatalf("second claim while held: %v", err)
+	}
+	held.release()
+	again, err := store.acquire(created.ID, lockWait)
+	if err != nil {
+		t.Fatalf("claim after release: %v", err)
+	}
+	again.release()
+}
+
+// The race the O_EXCL scheme lost: many claimants at once, each holding the lock
+// for a moment. A counter that ever reads above one is two holders at once.
+func TestTheLockExcludesUnderContention(t *testing.T) {
+	store := newStore(t)
+	created := mustCreate(t, store, "t")
+	const workers = 16
+	var inside, worst int32
+	var mu sync.Mutex
+	done := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			lk, err := store.acquire(created.ID, 10*time.Second)
+			if err != nil {
+				done <- err
+				return
+			}
+			mu.Lock()
+			inside++
+			if inside > worst {
+				worst = inside
+			}
+			mu.Unlock()
+			time.Sleep(2 * time.Millisecond)
+			mu.Lock()
+			inside--
+			mu.Unlock()
+			lk.release()
+			done <- nil
+		}()
+	}
+	for i := 0; i < workers; i++ {
+		if err := <-done; err != nil {
+			t.Fatalf("claim failed: %v", err)
+		}
+	}
+	if worst != 1 {
+		t.Errorf("%d holders at once, want 1", worst)
+	}
+}
+
+// Delete renames the Track directory while holding its lock; the lock must not be
+// a handle inside that directory, or Windows refuses the rename.
+func TestDeleteSucceedsWhileItsOwnLockIsHeld(t *testing.T) {
+	store := newStore(t)
+	created := mustCreate(t, store, "t")
+	_, _ = store.Apply(created.ID, ActionArchive, time.Now())
+	if err := store.Delete(created.ID, time.Now()); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := store.acquire(created.ID, lockWait); codeOf(err) != CodeNotFound {
+		t.Errorf("claiming a deleted Track: %v", err)
 	}
 }
 

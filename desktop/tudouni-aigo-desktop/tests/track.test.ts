@@ -18,7 +18,7 @@ import { loadPrefs } from '@/state/prefs';
 import { registerRuntime, unregisterRuntime } from '@/runtime/bus';
 import { trackFlag } from '@/runtime/tauri';
 import { NO_TRACKS } from '@/state/tracksState';
-import { resetTrackWaitersForTests } from '@/state/trackLanding';
+import { awaitTrackAnswer, resetTrackWaitersForTests, settleTrackRequest } from '@/state/trackLanding';
 import { selectDefaultTrackId, selectTrackAvail } from '@/state/selectors/tracks';
 import { zh, en } from '@/i18n';
 import {
@@ -58,8 +58,8 @@ const ID_D = 'tr-dddd-dddddd';
    The wire
    ============================================================ */
 
-test('the protocol number and the gate are 24', () => {
-  assert.equal(PROTOCOL_VERSION, 24);
+test('the protocol number is 25 and the Track gate stays 24', () => {
+  assert.equal(PROTOCOL_VERSION, 25);
   assert.equal(TRACK_MIN_PROTOCOL, 24);
 });
 
@@ -382,6 +382,68 @@ test('a refusal resolves the waiting action with the runtime\u2019s reason', asy
     assert.equal(result.reason, 'refused');
     assert.equal(result.code, 'bad_state');
   }
+});
+
+test('an action that happened is a success even when an error rides beside `changed`', async () => {
+  reset();
+  const pending = useApp.getState().trackAction('create', { title: 'T' });
+  deliver('k1', {
+    tracks: [track(ID_A, 'active')],
+    changed: { track_id: ID_A, action: 'create' },
+    error: { code: 'io', message: 'detail unreadable' },
+  });
+  assert.deepEqual(await pending, { ok: true, trackId: ID_A });
+});
+
+const P25 = { k1: 25, k2: 25, k3: 25 };
+
+test('protocol 25: requests carry a request_id and only the answer naming it settles them', async () => {
+  const sent = reset(P25);
+  const action = useApp.getState().trackAction('create', { title: 'T' });
+  const bind = useApp.getState().bindSessionTrack('k1', ID_B);
+  const actionId = sent.k1.find((m) => m.t === 'track_action')?.request_id as string;
+  const bindId = sent.k1.find((m) => m.t === 'track_bind')?.request_id as string;
+  assert.ok(typeof actionId === 'string' && typeof bindId === 'string' && actionId !== bindId);
+
+  // A focus refresh's error (no request_id) settles nothing.
+  deliver('k1', { tracks: [], error: { code: 'not_found', message: 'gone' } });
+  // The bind is refused; it must not be taken for the create.
+  deliver('k1', { tracks: [], bound: null, error: { code: 'bad_state', message: 'archived' }, request_id: bindId });
+  const bindResult = await bind;
+  assert.equal(bindResult.ok, false);
+  if (!bindResult.ok) assert.equal(bindResult.code, 'bad_state');
+
+  deliver('k1', { tracks: [track(ID_A, 'active')], changed: { track_id: ID_A, action: 'create' }, request_id: actionId });
+  assert.deepEqual(await action, { ok: true, trackId: ID_A });
+});
+
+test('protocol 25: a refused bind leaves the session where it was', () => {
+  reset(P25);
+  deliver('k1', { bound: { id: ID_A, title: 'A', status: 'active' } });
+  deliver('k1', { bound: null, error: { code: 'not_found', message: 'gone' }, request_id: 'x' });
+  assert.equal(useApp.getState().sessions.k1.track?.id, ID_A, 'a refusal is not a move out');
+});
+
+test('protocol 25: a track notice settles only the request it names', async () => {
+  const sent = reset(P25);
+  const bind = useApp.getState().bindSessionTrack('k1', ID_A);
+  const bindId = sent.k1.at(-1)?.request_id as string;
+  // An id-less notice is about the Track itself (missing, over its limit).
+  useApp.getState().applyRuntimeMessage('k1', { v: 1, t: 'notice', level: 'warn', code: 'track', text: 'over limit' } as never);
+  useApp.getState().applyRuntimeMessage('k1', { v: 1, t: 'notice', level: 'warn', code: 'track', text: 'malformed', request_id: bindId } as never);
+  const result = await bind;
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.message, 'malformed');
+});
+
+test('an answer that arrives after its request timed out settles nothing newer', async () => {
+  reset(P25);
+  const first = awaitTrackAnswer('action', 'w', 'r-old', 5);
+  assert.deepEqual(await first, { ok: false, reason: 'timeout' });
+  const second = awaitTrackAnswer('action', 'w', 'r-new', 1000);
+  assert.equal(settleTrackRequest('r-old', { ok: true, trackId: ID_A }), false, 'the late answer found no waiter');
+  assert.equal(settleTrackRequest('r-new', { ok: true, trackId: ID_B }), true);
+  assert.deepEqual(await second, { ok: true, trackId: ID_B });
 });
 
 test('track_bind always carries the `track` key, null included', async () => {
