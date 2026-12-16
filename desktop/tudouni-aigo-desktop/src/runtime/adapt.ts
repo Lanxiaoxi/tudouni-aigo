@@ -270,6 +270,9 @@ export interface VmSessionListItem {
   starred: boolean;
   /** The user's own name for the session; empty when there is none (protocol 23). */
   title: string;
+  /** The Track the session belongs to (protocol 24); `null` when it has none or
+   *  the runtime predates Track. */
+  trackId: string | null;
 }
 
 export interface VmCompaction {
@@ -616,6 +619,8 @@ export function projectSessionList(items: SessionListItem[] | undefined): VmSess
     // protocol 23, whose rows carry neither key.
     starred: bool(row.starred),
     title: str(row.title),
+    // Lenient for the same reason: a runtime below protocol 24 sends no key.
+    trackId: typeof row.track_id === 'string' && row.track_id !== '' ? row.track_id : null,
   }));
 }
 
@@ -805,6 +810,32 @@ export interface VmInit {
   /** The Ticket the session is bound to, or `null`. A runtime that predates
    *  protocol 18 sends no key at all, which is the same statement. */
   ticket: VmInitTicket | null;
+  /** The Track the session belongs to (protocol 24), or `null`. */
+  track: SessionTrack | null;
+}
+
+/** What a session knows about its own Track: `init.track` and the answer to
+ *  `track_bind`. `status` is `missing` when the Track directory is gone. */
+export interface SessionTrack {
+  id: string;
+  title: string;
+  /** `broken`: the directory is there but `track.json` is unreadable. Unlike
+   *  `missing`, the runtime keeps the binding so a repaired Track comes back. */
+  status: 'active' | 'paused' | 'archived' | 'missing' | 'broken';
+}
+
+/** `init.track` / `ui(track).bound`, projected. `null` for anything that is not
+ *  a well-formed binding — a malformed one is "not in a Track", never a guess. */
+export function projectSessionTrack(raw: unknown): SessionTrack | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const id = str(r.id);
+  if (id === '') return null;
+  const status =
+    r.status === 'active' || r.status === 'paused' || r.status === 'archived' || r.status === 'broken'
+      ? r.status
+      : 'missing';
+  return { id, title: str(r.title), status };
 }
 
 /** `init.ticket`, projected: the binding and every report the session made. */
@@ -977,6 +1008,7 @@ export function projectInit(msg: InitMsg): VmInit {
     })),
     protocol: num(msg.protocol) ?? 0,
     ticket: projectInitTicket(msg.ticket, str(msg.session_id)),
+    track: projectSessionTrack(msg.track),
   };
 }
 

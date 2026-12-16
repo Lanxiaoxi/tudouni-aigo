@@ -109,6 +109,29 @@ func TestDepthComesOutOfMetadata(t *testing.T) {
 	}
 }
 
+// A delegated session is not a Track member (protocol 24): its metadata is built
+// fresh from lineage facts only, so the parent's `track` reference is not copied,
+// and its tail is whatever Config.Notes returns, which the runtime wires to the
+// skill bodies and not to the parent's tail. Both halves are pinned here, because
+// a child that inherited the Track would pay for the whole section on every step.
+func TestAChildDoesNotInheritTheParentsTrack(t *testing.T) {
+	parent := &state.Session{SessionID: "20260101-120000", Metadata: map[string]any{
+		state.TrackKey: map[string]any{"id": "tr-abcd-123456", "joined_at_ms": 1},
+	}}
+	metadata := ChildMetadata(parent, 1, "x")
+	if _, present := metadata[state.TrackKey]; present {
+		t.Fatalf("the child's metadata carries the parent's Track: %v", metadata)
+	}
+	if _, ok := state.LoadTrackRef(metadata); ok {
+		t.Fatal("the child reads as a Track member")
+	}
+
+	tool := &Tool{Notes: func() string { return "SKILL-BODY" }}
+	if got := tool.childNotes(); got != "SKILL-BODY" || strings.Contains(got, "Track") {
+		t.Errorf("childNotes = %q", got)
+	}
+}
+
 // TestChildMetadataCarriesLineage checks the three facts the child's own file has
 // to be able to answer later: how deep it is, who delegated it, and what it was
 // asked to do.

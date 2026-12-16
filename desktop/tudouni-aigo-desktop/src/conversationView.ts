@@ -45,6 +45,9 @@ export type ConversationView =
   | 'board'
   // The ticket board: same slot and same reasons as the session board (4).
   | 'tickets'
+  // The Track view (one Track's files) and the Tracks list: boards too, same slot.
+  | 'track'
+  | 'tracks'
   // The first-run guide's provider and workspace steps (`Onboarding.tsx`).
   | 'onboarding'
   | 'welcome'
@@ -92,6 +95,8 @@ export function conversationView(input: ConversationViewInput): ConversationView
   // all states the board must be reachable from.
   if (input.board === 'sessions') return 'board';
   if (input.board === 'tickets') return 'tickets';
+  if (input.board === 'track') return 'track';
+  if (input.board === 'tracks') return 'tracks';
   if (!input.hasSession || (input.ready && !input.hasConversation)) return 'welcome';
   if (!input.ready) return 'booting';
   return 'stream';
@@ -144,7 +149,13 @@ export function onboardingTakesColumn(step: string | null): boolean {
  */
 export function showsComposer(view: ConversationView): boolean {
   // The guide's column steps come before any session exists to speak into.
-  return view !== 'board' && view !== 'tickets' && view !== 'onboarding';
+  return (
+    view !== 'board' &&
+    view !== 'tickets' &&
+    view !== 'track' &&
+    view !== 'tracks' &&
+    view !== 'onboarding'
+  );
 }
 
 /**

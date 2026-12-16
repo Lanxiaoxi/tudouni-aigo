@@ -47,6 +47,9 @@ func (r *Runtime) InitFields() map[string]any {
 		// (protocol 18): the front end reconciles missed `ui(ticket_report)` messages
 		// against `reports` by id, so it needs "unbound" to be a value, not an absence.
 		"ticket": r.ticketInit(),
+		// The Track this session belongs to, or null (protocol 24). Always present
+		// for the same reason `ticket` is.
+		"track": r.trackInit(),
 	}
 }
 

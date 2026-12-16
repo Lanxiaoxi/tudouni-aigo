@@ -64,6 +64,12 @@ var _ protocol.AuthStartup = (*Runtime)(nil)
 // TicketBinder accepts `ticket_bind`.
 var _ protocol.TicketBinder = (*Runtime)(nil)
 
+// TrackService answers `track_list`, `track_action` and `track_bind`.
+var _ protocol.TrackService = (*Runtime)(nil)
+
+// OpeningNoticer hands over the notices about how the session was started.
+var _ protocol.OpeningNoticer = (*Runtime)(nil)
+
 // SessionMetaEditor edits the mounted session's star and title without a turn join.
 var _ protocol.SessionMetaEditor = (*Runtime)(nil)
 

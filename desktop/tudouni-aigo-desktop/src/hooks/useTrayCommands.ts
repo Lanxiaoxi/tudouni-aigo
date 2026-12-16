@@ -37,7 +37,7 @@ export function useTrayCommands(): void {
         case 'new-session': {
           if (selectModalVisible(s)) return;
           if (s.board !== null) s.setBoard(null);
-          void s.openSession(null);
+          void s.newSession();
           return;
         }
         case 'open-board': {

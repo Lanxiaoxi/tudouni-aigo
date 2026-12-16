@@ -128,6 +128,9 @@ export function applyStateSnapshot(
     // content the block can say something about, so they count here. The badge
     // counts live ones only; this gate is about "is there a row to show".
     ssh: snap.ssh.length > 0,
+    // The Track block exists only for a session that belongs to one, so being in
+    // a Track is its content.
+    track: bucket.track !== null,
   };
 
   // The block-fold preferences are **window-level**, and they stay that way: a

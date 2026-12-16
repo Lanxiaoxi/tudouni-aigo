@@ -80,6 +80,11 @@ pub struct RemoteAttachOptions {
     model: Option<String>,
     #[serde(default)]
     effort: Option<String>,
+    /// `--track <id>`: join this Track from the first turn. New sessions only;
+    /// never passed together with `session_id` (the runtime would ignore it and
+    /// warn), see `track_arg`.
+    #[serde(default)]
+    track: Option<String>,
     /// Milliseconds to allow for the TCP connection, the SSH handshake and
     /// authentication together. `None` or `0` means `ssh_backend`'s own
     /// default.
@@ -106,6 +111,7 @@ impl std::fmt::Debug for RemoteAttachOptions {
             .field("ericai", &self.ericai)
             .field("model", &self.model)
             .field("effort", &self.effort)
+            .field("track", &self.track)
             .field("connect_timeout_ms", &self.connect_timeout_ms)
             .finish()
     }
@@ -449,6 +455,15 @@ fn build_remote_command(options: &RemoteAttachOptions) -> String {
     if let Some(effort) = options.effort.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         tokens.push("--effort".to_string());
         tokens.push(quote_shell_argument(effort));
+    }
+    // A resumed session keeps the binding in its own metadata; the flag is for
+    // new sessions only (docs/design/track-contract.md, section 4).
+    let resuming = options.session_id.as_deref().map_or(false, |id| !id.is_empty());
+    if !resuming {
+        if let Some(track) = options.track.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            tokens.push("--track".to_string());
+            tokens.push(quote_shell_argument(track));
+        }
     }
     tokens.join(" ")
 }

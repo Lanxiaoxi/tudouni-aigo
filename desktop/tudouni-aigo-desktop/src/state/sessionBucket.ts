@@ -28,6 +28,7 @@ export function createSessionBucket(
     launch,
     runtimeBuild: null,
     ticketBinding: null,
+    track: null,
     session: null,
     learning: false,
     refineTaskId: null,

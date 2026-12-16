@@ -137,6 +137,10 @@ func SessionSummaries(store *state.SessionStore, limit int, includeArchived bool
 			// transcript says, and clearing a title gives the row back unchanged.
 			"starred": item.starred,
 			"title":   "",
+			// The Track this session belongs to, or null (protocol 24). Always
+			// stated, like the fields above: the front end groups the list by it,
+			// and an absent key would be a second spelling of "none".
+			"track_id": nil,
 		}
 		if item.err != nil {
 			// A file that cannot be read stays in the list with the reason in place
@@ -153,6 +157,9 @@ func SessionSummaries(store *state.SessionStore, limit int, includeArchived bool
 		}
 		summary := item.summary
 		row["title"] = state.TitleOf(summary.Metadata)
+		if ref, ok := state.LoadTrackRef(summary.Metadata); ok {
+			row["track_id"] = ref.ID
+		}
 		row["modified_at"] = summary.ModifiedAt
 		row["messages"] = summary.Messages
 		row["steps"] = summary.Steps

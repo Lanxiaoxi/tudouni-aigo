@@ -342,7 +342,7 @@ export function useGlobalKeys(): void {
             // switching the running one, so a turn in progress keeps running
             // unseen. `n` is free — nothing else claims it.
             e.preventDefault();
-            void s.openSession(null);
+            void s.newSession();
             return;
           }
           default:

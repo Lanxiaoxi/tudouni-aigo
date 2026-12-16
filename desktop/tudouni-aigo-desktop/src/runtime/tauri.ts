@@ -443,6 +443,11 @@ export interface BridgeOptions {
   sessionId?: string;
   /** `--max-steps <n>`. */
   maxSteps?: number;
+  /** `--track <id>` (protocol 24): join this Track from the first turn. Only
+   *  honoured for a **new** session; next to `sessionId` it is dropped on both
+   *  sides (here and in `launch.rs`), because the runtime would ignore it and
+   *  warn rather than rebind a resumed conversation. */
+  track?: string;
   /** `--stream`. */
   stream?: boolean;
   /** `--autopilot`. */
@@ -670,6 +675,7 @@ export async function attachRuntime(
       binary: options.binary ?? null,
       workspace: options.workspace ?? null,
       sessionId: options.sessionId ?? null,
+      track: trackFlag(options.sessionId, options.track),
       maxSteps: options.maxSteps ?? null,
       // Not `?? null`: leaving the flag out is how the runtime is told *not* to
       // stream, so the default has to be spelled out here.
@@ -685,6 +691,17 @@ export async function attachRuntime(
     },
   });
   return String(key);
+}
+
+/** The `--track` value one launch should carry, or `null`.
+ *
+ *  A Track is joined at creation only: with a `sessionId` the binding lives in
+ *  the saved session's own metadata, and a flag must not be able to rewrite it.
+ *  Pure and exported so the rule is asserted on its own. */
+export function trackFlag(sessionId: string | undefined, track: string | undefined): string | null {
+  if (sessionId !== undefined && sessionId !== '') return null;
+  const id = (track ?? '').trim();
+  return id === '' ? null : id;
 }
 
 /** Mirror the launch arguments of a session that just opened, for the next
@@ -725,6 +742,8 @@ export interface RemoteAttachOptions {
   remoteBinary: string;
   remoteWorkspace: string;
   sessionId?: string;
+  /** `--track <id>`, new sessions only (see `BridgeOptions.track`). */
+  track?: string;
   maxSteps?: number;
   stream?: boolean;
   autopilot?: boolean;
@@ -767,6 +786,7 @@ export async function attachRuntimeRemote(
       remoteBinary: options.remoteBinary,
       remoteWorkspace: options.remoteWorkspace,
       sessionId: options.sessionId ?? null,
+      track: trackFlag(options.sessionId, options.track),
       maxSteps: options.maxSteps ?? null,
       stream: options.stream ?? true,
       autopilot: options.autopilot ?? null,

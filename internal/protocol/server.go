@@ -263,6 +263,29 @@ type TicketBinder interface {
 	BindTicket(ticket map[string]any) error
 }
 
+// TrackService is what a runtime must provide for the Track messages (protocol 24).
+//
+// Optional like the other feature interfaces: a runtime that does not implement it
+// answers with a notice saying so. Every method returns the body of a `ui(track)`
+// message minus the envelope (`tracks`, `detail`, `changed`, `error`, and for a bind
+// `bound`); the protocol layer adds `v` / `t` / `kind` and never reshapes the body.
+//
+// Refusals travel **inside** the body (`error`), not as a Go error: the front end
+// needs the list that goes with them, and "refused" is an ordinary answer here.
+type TrackService interface {
+	TrackList(trackID string) map[string]any
+	TrackAction(action, trackID, title string) map[string]any
+	// TrackBind joins the mounted session to `trackID`, or takes it out of its Track
+	// when `unbind` is true.
+	TrackBind(trackID string, unbind bool) map[string]any
+}
+
+// OpeningNoticer hands over the sentences about how a session was started (today: a
+// `--track` that could not be honoured), once, right after `init`. Optional.
+type OpeningNoticer interface {
+	DrainOpeningNotices() []map[string]any
+}
+
 // TicketTurnObserver is told when a turn answered and nothing will continue on
 // its own (protocol 21). The runtime decides whether that is a fact worth
 // announcing: a ticket is bound and the turn made no `ticket_report`. Optional
@@ -552,6 +575,9 @@ func (s *Server) Dispatch(message map[string]any) bool {
 	case InTicketBind:
 		s.handleTicketBind(message)
 
+	case InTrackList, InTrackAction, InTrackBind:
+		s.handleTrack(message)
+
 	case InRefreshState:
 		s.Send(s.stateMessage(false))
 
@@ -753,6 +779,20 @@ func (s *Server) emitOpening() {
 		init[key] = value
 	}
 	s.Send(init)
+
+	// How the session was started, said right after the handshake it belongs to.
+	if noticer, ok := runtime.(OpeningNoticer); ok {
+		for _, item := range noticer.DrainOpeningNotices() {
+			envelope := map[string]any{"v": VERSION, "t": OutNotice}
+			for key, value := range item {
+				if key == "stream" {
+					continue
+				}
+				envelope[key] = value
+			}
+			s.Send(envelope)
+		}
+	}
 
 	s.Send(map[string]any{"v": VERSION, "t": OutSessionLoad, "messages": runtime.Messages()})
 

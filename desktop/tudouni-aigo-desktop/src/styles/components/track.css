@@ -1,0 +1,871 @@
+/* ============================================================
+   Track (docs/design/track.md, section 10)
+
+   Four surfaces share this file: the left rail's groups (`lb-trk-*`,
+   `lb-new-split`), the session bar's tag (`sb-track*`), the Track view and the
+   Tracks board (`trk-*`), and the right rail's block (`trk-side-*`). Every colour
+   is a token and every font size goes through the text scale; the status mark
+   changes **shape** as well as colour (filled, ringed, hollow), so it never
+   carries a state by hue alone.
+   ============================================================ */
+
+/* ---------------- the status mark ---------------- */
+
+.trk-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: var(--accent);
+}
+
+.trk-dot.is-paused {
+  background: transparent;
+  border: 2px solid var(--warning);
+}
+
+.trk-dot.is-archived,
+.trk-dot.is-missing,
+.trk-dot.is-broken {
+  background: transparent;
+  border: 1px solid var(--fg-faint);
+}
+
+.trk-status {
+  flex: none;
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
+.trk-status.is-active {
+  color: var(--accent-text);
+}
+
+.trk-status.is-paused {
+  color: var(--warning-text);
+}
+
+/* ---------------- shared small parts ---------------- */
+
+.trk-faint {
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
+.trk-mono {
+  font-family: var(--font-mono);
+}
+
+.trk-pad {
+  padding: var(--space-2) var(--space-3);
+}
+
+.trk-count {
+  margin-left: var(--space-2);
+  padding: 0 8px;
+  border: 1px solid var(--lb-line);
+  border-radius: 99px;
+  background: var(--lb-surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  font-weight: 400;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.trk-over {
+  color: var(--warning-text);
+}
+
+.trk-flag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background: var(--warning-subtle);
+  font-size: var(--text-caption);
+  color: var(--warning-text);
+}
+
+.trk-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 120px;
+  padding: var(--space-4);
+  text-align: center;
+  font-size: var(--text-compact);
+  color: var(--fg-muted);
+}
+
+.trk-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  font-size: var(--text-compact);
+  color: var(--fg-secondary);
+}
+
+.trk-banner.is-warn {
+  background: var(--warning-subtle);
+  color: var(--warning-text);
+}
+
+/* ---------------- the view and the board: one frame ---------------- */
+
+.trk-view,
+.trk-board {
+  /* The size container the narrow-column rule below answers to. */
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg);
+}
+
+.trk-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--lb-line);
+}
+
+.trk-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.trk-back:hover {
+  background: var(--lb-hover);
+  color: var(--fg);
+}
+
+.trk-head-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.trk-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.trk-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trk-meta {
+  margin: 2px 0 0;
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
+.trk-head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.trk-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+}
+
+.trk-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.trk-side {
+  flex: 0 0 240px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* The conversation column can be narrow: the side cards drop under the files
+   instead of squeezing the preview. */
+@container (max-width: 720px) {
+  .trk-body {
+    flex-direction: column;
+  }
+
+  .trk-side {
+    flex: none;
+  }
+}
+
+.trk-card {
+  padding: var(--space-3);
+  border: 1px solid var(--lb-line);
+  border-radius: var(--radius-md);
+  background: var(--lb-surface);
+}
+
+.trk-card-title {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--fg-secondary);
+}
+
+.trk-tree .trk-card-title {
+  margin-bottom: 0;
+  display: inline;
+}
+
+.trk-problems,
+.trk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trk-problems li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-caption);
+  color: var(--warning-text);
+}
+
+.trk-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 3px var(--space-1);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: var(--text-compact);
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+
+.trk-link:hover {
+  background: var(--lb-hover);
+  color: var(--fg);
+}
+
+.trk-link-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------- file trees ---------------- */
+
+.trk-tree {
+  border: 1px solid var(--lb-line);
+  border-radius: var(--radius-md);
+  background: var(--lb-surface);
+  padding-bottom: var(--space-1);
+}
+
+.trk-tree-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.trk-tree-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.trk-row {
+  display: flex;
+  align-items: center;
+  padding-right: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+.trk-row:hover {
+  background: var(--lb-hover);
+}
+
+.trk-row.is-selected {
+  background: var(--lb-selected);
+}
+
+.trk-row-main {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 3px var(--space-1);
+  text-align: left;
+  font-size: var(--text-compact);
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+
+.trk-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trk-caret-gap {
+  flex: none;
+  width: 11px;
+}
+
+/* Revealed on hover, and never hidden from the keyboard. */
+.trk-row-actions {
+  display: flex;
+  flex: none;
+  opacity: 0;
+}
+
+.trk-row:hover .trk-row-actions,
+.trk-row:focus-within .trk-row-actions {
+  opacity: 1;
+}
+
+.trk-row .lb-icon.is-armed {
+  color: var(--destructive-text);
+  background: var(--destructive-subtle);
+}
+
+/* ---------------- one file ---------------- */
+
+.trk-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 240px;
+  border: 1px solid var(--lb-line);
+  border-radius: var(--radius-md);
+  background: var(--lb-surface);
+  overflow: hidden;
+}
+
+.trk-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.trk-pane-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.trk-pane-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  color: var(--fg-secondary);
+}
+
+.trk-pane-body {
+  flex: 1 1 auto;
+  min-height: 200px;
+  overflow: auto;
+}
+
+.trk-md {
+  padding: var(--space-3) var(--space-4);
+}
+
+.trk-pre {
+  margin: 0;
+  padding: var(--space-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--text-code);
+  color: var(--fg-secondary);
+}
+
+.trk-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.trk-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px var(--space-2);
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.trk-seg button.is-on {
+  background: var(--accent-tint);
+  color: var(--accent-tint-text);
+}
+
+.trk-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--lb-line);
+}
+
+.trk-injected {
+  flex: 1 1 100%;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--lb-line);
+  border-radius: var(--radius-md);
+  background: var(--lb-surface);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* ---------------- the Tracks board ---------------- */
+
+.trk-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--fg-muted);
+}
+
+.trk-search input {
+  width: 150px;
+  background: transparent;
+  font-size: var(--text-compact);
+  color: var(--fg);
+}
+
+.trk-section {
+  margin-bottom: var(--space-4);
+}
+
+.trk-section-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
+.trk-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2);
+}
+
+.trk-card-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--lb-line);
+  border-radius: var(--radius-md);
+  background: var(--lb-surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.trk-card-item:hover {
+  border-color: var(--border-strong);
+  background: var(--lb-hover);
+}
+
+.trk-card-item.is-broken {
+  cursor: default;
+  border-style: dashed;
+}
+
+.trk-card-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+/* ---------------- dialogs ---------------- */
+
+.trk-dlg-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.trk-dlg-label {
+  font-size: var(--text-compact);
+  color: var(--fg-secondary);
+}
+
+.trk-dlg-error {
+  font-size: var(--text-compact);
+  color: var(--destructive-text);
+}
+
+.trk-dlg-check {
+  margin-top: var(--space-1);
+}
+
+/* ---------------- under the session bar ---------------- */
+
+.trk-session-banner {
+  flex: none;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--warning-subtle);
+  color: var(--warning-text);
+}
+
+.trk-session-banner-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-compact);
+}
+
+.trk-session-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.trk-session-banner-problem {
+  margin-top: 2px;
+  font-size: var(--text-caption);
+  color: var(--destructive-text);
+}
+
+/* ---------------- the session bar's tag ---------------- */
+
+.sb-track,
+.sb-track-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-compact);
+  color: var(--fg-secondary);
+}
+
+.sb-track.is-paused {
+  border-color: var(--warning-border-soft);
+}
+
+.sb-track.is-archived,
+.sb-track.is-missing {
+  color: var(--fg-muted);
+  border-style: dashed;
+}
+
+.sb-track-name,
+.sb-track-caret {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 var(--space-2);
+  color: inherit;
+  cursor: pointer;
+}
+
+.sb-track-name:hover,
+.sb-track-caret:hover {
+  background: var(--lb-hover);
+  color: var(--fg);
+}
+
+.sb-track-name:disabled {
+  cursor: default;
+}
+
+.sb-track-text {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-track-caret {
+  padding: 0 4px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+/* The "+ Track" door is deliberately quiet: most sessions have no Track. */
+.sb-track-add {
+  gap: 4px;
+  padding: 0 var(--space-2);
+  border-style: dashed;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.sb-track-add:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--lb-hover);
+}
+
+.sb-track-add:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------- the right rail's block ---------------- */
+
+.trk-side-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.trk-side-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.trk-side-sub {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
+.trk-side-block .trk-list {
+  width: 100%;
+}
+
+/* ---------------- the left rail ---------------- */
+
+/* The split button: the main press and the caret are one bar. */
+.lb-new-split {
+  display: flex;
+  gap: 2px;
+}
+
+.lb-new-split .lb-new-btn {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.lb-new-split.has-caret .lb-new-btn:first-child,
+.lb-new-split.has-caret > :first-child .lb-new-btn {
+  border-top-right-radius: 4px;
+  border-bottom-right-radius: 4px;
+}
+
+.lb-new-split .lb-new-caret {
+  flex: none;
+  width: 30px;
+  padding: 0;
+  border-top-left-radius: 4px;
+  border-bottom-left-radius: 4px;
+}
+
+/* "Joins: X": a caption under the button, one line, never wrapped. */
+.lb-new-will {
+  padding: 3px 12px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
+.lb-trk-group,
+.lb-new {
+  container-type: inline-size;
+}
+
+.lb-trk-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.lb-trk-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px var(--space-1) 2px 0;
+  border-radius: var(--radius-sm);
+}
+
+.lb-trk-head:hover {
+  background: var(--lb-hover);
+}
+
+.lb-trk-fold {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 22px;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+
+.lb-trk-name {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 2px var(--space-1);
+  text-align: left;
+  font-size: var(--text-compact);
+  font-weight: 600;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.lb-trk-head.is-fixed .lb-trk-name {
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+
+.lb-trk-head.is-archived .lb-trk-name,
+.lb-trk-head.is-paused .lb-trk-title {
+  color: var(--fg-secondary);
+}
+
+.lb-trk-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lb-trk-flag {
+  flex: none;
+  font-size: var(--text-caption);
+  font-weight: 400;
+  color: var(--warning-text);
+}
+
+.lb-trk-count {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Revealed on hover or focus; the count steps aside for them. */
+.lb-trk-actions {
+  display: none;
+  flex: none;
+  gap: 2px;
+}
+
+.lb-trk-head:hover .lb-trk-actions,
+.lb-trk-head:focus-within .lb-trk-actions {
+  display: inline-flex;
+}
+
+.lb-trk-head:hover .lb-trk-count,
+.lb-trk-head:focus-within .lb-trk-count {
+  display: none;
+}
+
+.lb-trk-rows {
+  padding-left: 10px;
+}
+
+/* The Track's name on a flat row or a search hit. */
+.lb-trk-tag {
+  display: inline-block;
+  max-width: 120px;
+  margin-left: var(--space-2);
+  padding: 0 6px;
+  overflow: hidden;
+  vertical-align: bottom;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--radius-xs);
+  background: var(--accent-subtle);
+  font-size: var(--text-caption);
+  color: var(--accent-tint-text);
+}
+
+/* Narrow rail: the supporting detail goes first, the name never wraps. */
+@container (max-width: 240px) {
+  .lb-trk-tag,
+  .lb-new-will,
+  .lb-trk-flag {
+    display: none;
+  }
+}

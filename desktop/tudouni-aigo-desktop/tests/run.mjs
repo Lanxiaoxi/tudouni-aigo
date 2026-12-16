@@ -536,6 +536,13 @@ const SUITES = [
   // The Explorer's per-type icons: material-icon-theme's lookup order, and
   // that every id in the generated tables ships as an SVG.
   'file-icons.test.ts',
+  // Track (docs/design/track.md, track-contract.md), desktop half: the rail's
+  // grouping order, the default-Track rule (a paused focus is not inherited), a
+  // ui(track) filed by workspace so every session of it sees it, `bound` landing
+  // in its own bucket, the old-runtime downgrade, `--track` only on a new session,
+  // the limits mirrored from internal/track/limits.go, and the path boundary that
+  // keeps file edits inside context/ and files/. All silent when wrong in a window.
+  'track.test.ts',
 ];
 
 rmSync(outDir, { recursive: true, force: true });

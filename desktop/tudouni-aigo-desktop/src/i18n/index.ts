@@ -32,6 +32,8 @@
  * Keys are grouped by the region that reads them.
  */
 
+import { enTrack } from './en-track';
+
 export type Lang = 'en' | 'zh';
 
 /** Every language this build can render. `en` is the fallback source. */
@@ -3097,6 +3099,7 @@ export const en = {
   'key.dockExplorer': 'Workspace dock: Explorer',
   'key.dockGit': 'Workspace dock: Git',
   'key.dockTerminal': 'Workspace dock: show or fold the terminal area',
+  ...enTrack,
 } as const;
 
 export type TKey = keyof typeof en;
@@ -3106,6 +3109,7 @@ import { zhPart2 } from './zh-part-2';
 import { zhPart3 } from './zh-part-3';
 import { zhPart4 } from './zh-part-4';
 import { zhPart5 } from './zh-part-5';
+import { zhPart6 } from './zh-part-6';
 
 /**
  * The Chinese catalogue. `Partial<Record<TKey, string>>` remains the contract:
@@ -3123,6 +3127,7 @@ export const zh: Partial<Record<TKey, string>> = {
   ...zhPart3,
   ...zhPart4,
   ...zhPart5,
+  ...zhPart6,
 };
 
 // Always-run consistency check. It is < 1 ms (two 2000-key Sets) and guards
@@ -3135,7 +3140,7 @@ export const zh: Partial<Record<TKey, string>> = {
   {
     // Check fragments *before* the spread: Object.keys on the merged object
     // can never show a key that two fragments both defined.
-    const all = [zhPart1, zhPart2, zhPart3, zhPart4, zhPart5].flatMap((p) => Object.keys(p));
+    const all = [zhPart1, zhPart2, zhPart3, zhPart4, zhPart5, zhPart6].flatMap((p) => Object.keys(p));
     const dupes = all.filter((k, i) => all.indexOf(k) !== i);
     if (dupes.length > 0) {
       throw new Error(`i18n zh: duplicate key across fragments: ${dupes.join(', ')}`);

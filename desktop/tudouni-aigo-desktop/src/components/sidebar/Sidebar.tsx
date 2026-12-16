@@ -20,6 +20,8 @@ import { useT } from '@/i18n/useT';
 import { Badge, BusyDots, Count, EmptyState, Progress, Tip } from '@/components/ui/kit';
 import { baseName, oneLine } from '@/utils/format';
 import { useDeliverableOpen } from '@/hooks/useDeliverableOpen';
+import { TrackSideBody, useSessionTrack } from '@/components/track/TrackSideBlock';
+import { trackStatusKey } from '@/components/track/parts';
 import { extensionLabel, FileGlyph } from '@/components/stream/DeliverableCards';
 import { presentedFiles, type Deliverable } from '@/state/entries';
 import type { JobState, SshRow } from '@/protocol/types';
@@ -69,6 +71,8 @@ export function Sidebar() {
   // stable array between messages.
   const entries = useSessionField((rt) => rt.entries, NO_ENTRIES);
   const presented = useMemo(() => presentedFiles(entries), [entries]);
+  // The Track block exists only for a session that belongs to a Track.
+  const sessionTrack = useSessionTrack();
 
   if (!snap) {
     return (
@@ -114,6 +118,20 @@ export function Sidebar() {
             ("0" beside "No goal" would just say the same thing twice in a
             louder voice), and takes the accent as soon as a goal is set — a
             set goal is live state, not furniture. */}
+        {sessionTrack !== null ? (
+          <Block
+            blockKey="track"
+            title={t('block.track')}
+            count={sessionTrack.status === 'active' ? '●' : t(trackStatusKey(sessionTrack.status))}
+            countActive={sessionTrack.status === 'active'}
+            isEmpty={false}
+            emptyTitle=""
+            emptyHint=""
+          >
+            <TrackSideBody />
+          </Block>
+        ) : null}
+
         <Block
           blockKey="goal"
           title={t('block.goal')}

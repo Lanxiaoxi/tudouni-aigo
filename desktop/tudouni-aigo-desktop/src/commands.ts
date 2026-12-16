@@ -94,7 +94,7 @@ export function runCommand(id: string, arg?: string): void {
       // No sentinel: a missing session id *is* "a new session". With one
       // process per conversation this **opens** one rather than switching a
       // running session, so whatever is already working keeps working.
-      void s.openSession(null);
+      void s.newSession();
       break;
 
     case 'resume':

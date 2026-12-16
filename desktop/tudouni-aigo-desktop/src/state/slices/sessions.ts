@@ -428,8 +428,11 @@ export function sessionsSlice(ctx: StoreContext): Pick<AppStore, 'attachSession'
       }
     },
 
-    async openSession(sessionId, workspace) {
+    async openSession(sessionId, workspace, launchOptions) {
       const s = get();
+      // A Track is joined at creation only (protocol 24 `--track`); a saved id
+      // keeps the binding in its own metadata.
+      const track = sessionId === null && launchOptions?.track ? { track: launchOptions.track } : {};
       if (sessionId !== null) {
         // A child that already has this session open is focused rather than
         // duplicated. Two processes on one session id would write the same
@@ -482,6 +485,7 @@ export function sessionsSlice(ctx: StoreContext): Pick<AppStore, 'attachSession'
         await get().connectRemoteWorkspace(home.remoteWorkspaceId, {
           forceNew: true,
           ...(sessionId === null ? {} : { sessionId }),
+          ...track,
         });
         return;
       }
@@ -520,12 +524,14 @@ export function sessionsSlice(ctx: StoreContext): Pick<AppStore, 'attachSession'
         await get().connectRemoteWorkspace(remoteId, {
           forceNew: true,
           ...(sessionId === null ? {} : { sessionId }),
+          ...track,
         });
         return;
       }
       await get().attachSession({
         ...(workspace === undefined ? {} : { workspace }),
         ...(sessionId === null ? {} : { sessionId }),
+        ...track,
       });
     },
 

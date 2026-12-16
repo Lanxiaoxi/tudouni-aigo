@@ -330,6 +330,8 @@ func sampleInitFields() map[string]any {
 		"notices":        []any{},
 		// Unbound is an explicit null, not an absent key (protocol 18).
 		"ticket": nil,
+		// Likewise for the Track (protocol 24).
+		"track": nil,
 	}
 }
 

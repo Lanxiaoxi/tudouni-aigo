@@ -792,7 +792,7 @@ export function selectModalVisible(s: AppStore): boolean {
   // Either board holds it. The Ticket board draws the same amber dot on a card
   // whose session is asking, and "Open session" is its way to the prompt.
   const view = conversationViewOf(s);
-  return view !== 'board' && view !== 'tickets';
+  return view !== 'board' && view !== 'tickets' && view !== 'track' && view !== 'tracks';
 }
 
 /**

@@ -29,6 +29,9 @@ import (
 // Options configures one TUI run.
 type Options struct {
 	SessionID string
+	// Track is `--track`, passed to the child unchanged: the child owns the session
+	// and is the one that decides whether it is new.
+	Track     string
 	Autopilot bool
 	Stream    bool
 	Debug     bool
@@ -59,6 +62,9 @@ func Run(options Options) int {
 	arguments := []string{}
 	if options.SessionID != "" {
 		arguments = append(arguments, "--session", options.SessionID)
+	}
+	if options.Track != "" {
+		arguments = append(arguments, "--track", options.Track)
 	}
 	if options.Stream {
 		arguments = append(arguments, "--stream")

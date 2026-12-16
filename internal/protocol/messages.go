@@ -217,7 +217,19 @@ const VERSION = 1
 // list even past the list's cap. Additive: a runtime below 23 silently ignores the
 // two messages and sends rows without the fields, so a front end gates the two
 // controls on this number and reads a missing field as `false` / `""`.
-const PROTOCOL = 23
+//
+// 24 adds Tracks, the topic-level context shared by several sessions
+// (docs/design/track.md, docs/design/track-contract.md): `track_list`,
+// `track_action` (`create` / `rename` / `pause` / `resume` / `archive` / `reopen` /
+// `delete`) and `track_bind` (`track`: an id, or `null` to leave) inbound, a `track`
+// kind on the `ui` channel answering all three, `init.track` (always present:
+// `null` or `{id, title, status}`), and `track_id` on every `sessions` row. The
+// runtime reads the Track's directory on every request and renders it into the
+// payload tail; the session holds only a reference, in metadata. `--track <id>`
+// joins a **new** session at start-up. Additive: a runtime below 24 ignores the
+// three messages and sends neither field, so a front end gates the feature on this
+// number and reads a missing `track_id` as null.
+const PROTOCOL = 24
 
 // Message keys used by every envelope.
 const (
@@ -339,6 +351,14 @@ const (
 	// rather than read as an unbind, because guessing "unbind" would silently drop
 	// the reporting tool from a session that is still working for a ticket.
 	InTicketBind = "ticket_bind"
+
+	// Tracks (protocol 24). `track_list` reads, `track_action` carries one lifecycle
+	// verb, `track_bind` moves **this session** in or out of a Track. The key of
+	// `track_bind` must be present for the reason `ticket_bind`'s is: an absent key
+	// read as "leave" would silently strip a session of its context.
+	InTrackList   = "track_list"
+	InTrackAction = "track_action"
+	InTrackBind   = "track_bind"
 )
 
 // Message kinds travelling runtime -> front end.
@@ -461,6 +481,12 @@ const (
 	// after it is in the session file, so "announced" implies "recoverable from
 	// init.ticket.note_ops".
 	UITicketNote = "ticket_note"
+
+	// The answer to `track_list`, `track_action` and `track_bind` (protocol 24):
+	// always the whole Track list, plus the slots the verb fills. A refusal arrives
+	// as this kind with `error`, never as a notice alone: the Track view is a layer
+	// over the transcript, so a notice would be drawn behind the thing asking.
+	UITrack = "track"
 )
 
 // Terminal statuses. The runtime is the only source of truth for these; a front
@@ -664,6 +690,13 @@ var RequiredKeys = map[string][]string{
 
 	// `ticket` is required to be present but may be null (unbind).
 	InTicketBind: {"v", "t", "ticket"},
+
+	// `track` is required to be present but may be null (leave the Track).
+	InTrackBind: {"v", "t", "track"},
+	// `action` is the verb; `track_id` and `title` are that verb's arguments and are
+	// validated by the runtime, which is the side that knows what each verb needs.
+	InTrackAction: {"v", "t", "action"},
+	InTrackList:   {"v", "t"},
 }
 
 // TerminalDefaults are the size a terminal is created with when the client does

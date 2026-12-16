@@ -32,6 +32,7 @@
 @import './components/dock.css';
 @import './components/dock-modules.css';
 @import './components/dock-terminal.css';
+@import './components/track.css';
 
 @import './app.css';
 

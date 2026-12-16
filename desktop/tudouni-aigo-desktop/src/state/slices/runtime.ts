@@ -22,6 +22,7 @@ import { pollNow, wakePolling } from '../polling';
 import { runtimeOf } from '../appView';
 import { savedSessionsKey } from '../savedSessionsKey';
 import { applyStateSnapshot, lookupToolFacts } from '../runtimeLanding';
+import { landTrack, landTrackNotice } from '../trackLanding';
 import { landTicketExit, landTicketInit, landTicketNote, landTicketReport, landTicketTurnEnd } from '../ticketLanding';
 import { remoteHostTarget } from '@/workspaceHost/target';
 import { workspaceHosts } from '@/workspaceHost/registry';
@@ -379,6 +380,9 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
             // The binding the child says it holds, without its reports (those
             // are folded in below and are the Ticket's business, not the
             // bucket's). Null from a runtime that predates the field.
+            // The Track the child says it belongs to (protocol 24). The workspace's
+            // list is the authority on its status; this is the handshake's claim.
+            track: init.track,
             ticketBinding:
               init.ticket === null
                 ? null
@@ -625,6 +629,10 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
 
         case 'ui': {
           switch (msg.kind) {
+            case 'track': {
+              landTrack(ctx, key, msg);
+              break;
+            }
             case 'ticket_report': {
               landTicketReport(ctx, msg);
               break;
@@ -1003,6 +1011,7 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
         }
 
         case 'notice': {
+          landTrackNotice(key, msg.code, msg.text);
           // Notices go to the stream verbatim. (A `files` notice used to also
           // release the old Files panel's spinner; that panel is gone, and the
           // Workspace Dock asks the host directly.)

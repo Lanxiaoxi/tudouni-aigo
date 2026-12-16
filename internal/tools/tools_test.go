@@ -225,6 +225,12 @@ func TestControlPlaneIsWritableOnlyByHand(t *testing.T) {
 		".tudouni.json",
 		// Case is folded: Windows would write the same thing.
 		".TUDOUNI/permissions.json",
+		// Tracks (protocol 24) get no exception: context/ is injected into every
+		// request of every member session, so writing it is rewriting the
+		// instructions of sessions that have not started yet.
+		".tudouni/tracks/tr-abcd-123456/context/a.md",
+		".tudouni/tracks/tr-abcd-123456/track.json",
+		".tudouni/tracks/tr-abcd-123456/files/x.docx",
 	} {
 		if _, err := workspace.WritablePath(path); err == nil {
 			t.Fatalf("%s must not be writable", path)

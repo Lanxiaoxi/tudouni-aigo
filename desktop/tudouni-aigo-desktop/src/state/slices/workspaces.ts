@@ -399,6 +399,7 @@ export function workspacesSlice(ctx: StoreContext): Pick<AppStore, 'pickWorkspac
             ? { effort: remembered.effort }
             : {}),
           ...(options?.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
+          ...(options?.track !== undefined && options.sessionId === undefined ? { track: options.track } : {}),
         });
       } catch (err) {
         // **A binary the host no longer has is repaired, once.** The recorded

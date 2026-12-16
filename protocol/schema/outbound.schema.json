@@ -82,6 +82,15 @@
           "runtime 低于 18 时没有这一格；前端据 `init.protocol` 判断，不要把缺席读成「未绑定」。"
         ]
       },
+      "track": {
+        "type": "object",
+        "nullable": true,
+        "doc": [
+          "protocol 24 起。这个会话所属的 Track，**键永远在**，不属于任何 Track 时是 `null`。属于时是 `{id, title, status}`，来自会话 metadata 的 `track` 引用加上**此刻磁盘上**的 Track。",
+          "`status` 是 `active` / `paused` / `archived`，或两个不是存储值的词：`missing`（Track 目录已不存在，`title` 为空串；runtime 会在下一轮请求时清掉这条引用）和 `broken`（目录在、`track.json` 不可用，`title` 为空串；**引用保留**，等人修好）。",
+          "runtime 低于 24 时没有这一格；前端据 `init.protocol` 判断，不要把缺席读成「不属于 Track」。"
+        ]
+      },
       "notices": {
         "type": "array",
         "items": {
@@ -151,7 +160,7 @@
       "t": {"type": "string", "const": "ui"},
       "kind": {
         "type": "string",
-        "enum": ["run_finished", "state", "status", "tools", "mcp", "skills", "compacted", "context", "files", "file_read", "file_search", "terminals", "terminal_created", "terminal_output", "terminal_exit", "memory", "hooks", "codeintel", "usage", "probe_effort", "suggestions", "ticket_report", "ticket_turn_end", "ticket_note"],
+        "enum": ["run_finished", "state", "status", "tools", "mcp", "skills", "compacted", "context", "files", "file_read", "file_search", "terminals", "terminal_created", "terminal_output", "terminal_exit", "memory", "hooks", "codeintel", "usage", "probe_effort", "suggestions", "ticket_report", "ticket_turn_end", "ticket_note", "track"],
         "doc": "run_finished = 这一轮的正文（answer + run_id）；state = 面板数据快照（todos/skills/skill_catalog/jobs/mcp/agents_md/messages/steps/model/**terminals**）；status = `/status` 要的那一屏（回答入站的 status）；tools = `/tools` 的清单（回答入站的 tools）；mcp = `/mcp` 的清单（回答入站的 mcp）；skills = `/skills` 的清单（回答入站的 skills：`skills` 是这个会话**能加载**的全量目录，`active` 才是**已加载**的名字 —— 两者不能混，详见 `skills` 那条）；compacted = `/compact` 那一次的结果（回答入站的 compact，字段 `compaction`）；context = `/context` 那一屏（回答入站的 context，字段 `context`）；files = 一层目录的清单（回答入站的 `file_list`）；file_read = 一个文件的读取结果（回答入站的 `file_read`）；terminals = 这个 workspace 的全量 Terminal 清单（回答入站的 `terminal_list`，也是 `terminal_create` **失败**时的回答）；terminal_created = `terminal_create` 成功，带新建的那一条；terminal_output = 终端输出的**异步增量**（没有对应的入站消息 —— 它是对 `terminal_input` 那一次写的后续，而不是它的答案）；terminal_exit = shell 结束（自己退的或被杀的，靠 `reason` 分）；codeintel = 工作区代码索引面板（回答入站的 `codeintel_action`，也承载构建进度的推送）；usage = 跨工作区用量总账的汇总（回答入站的 `usage_stats`，字段 `usage`）。这些 kind 都不进审计 —— 终端输出尤其不能：它是无限流，写进审计等于把日志变成第二个终端。"
       },
       "answer": {
@@ -523,6 +532,39 @@
           "`by_day[].models`（protocol 12 起，**有才带**）：`{model: tokens}` 的按模型拆分。每行总账记的是该轮**最后一次成功调用**的模型（总账自己既定的近似），没记模型的行只进当日合计、不进任何桶 —— 所以拆分之和可以小于 `tokens`，这是诚实答案不是漏账；一整天都没有可归的模型时整个键缺省，前端据此隐藏按模型的两张图，而不是画一张编出来的图。",
           "**只发数字**：总账里只有 id 和数值，这里不加任何正文 —— 和 stats 汇总层同一条规矩。"
         ]
+      },
+      "tracks": {
+        "type": "array",
+        "doc": [
+          "**只有 kind=track 有**（protocol 24）。这个工作区**全部** Track 的摘要，每条 `{id, title, status, created_at_ms, updated_at_ms, archived_at_ms (0 表示无), context_file_count, context_bytes, resource_file_count, resource_bytes, broken}`。",
+          "`broken` 是字符串，`\"\"` 表示正常；`track.json` 不可用的目录也在列表里，`id` 是目录名、`broken` 是原因，其余字段为零值，**不猜测状态，不参与注入**。",
+          "**回答 `track_list` / `track_action` / `track_bind` 的每一条都带它**，且是动作**之后**重读的结果，前端从一条消息重画，不自己修补副本。`session_count` 不在这里：前端从会话列表的 `track_id` 派生。"
+        ]
+      },
+      "detail": {
+        "type": "object",
+        "nullable": true,
+        "doc": [
+          "**只有 kind=track 有**。`track_list` 带了 `track_id` 时、或 `track_action` 成功后（`delete` 除外）是被操作的那个 Track 的详情，否则 `null`。",
+          "详情 = 摘要字段 + `root`（工作区相对、正斜杠，`.tudouni/tracks/<id>`）、`context_files: [{path, size, mtime_ms, injected, problem}]`、`resource_files: [{path, size, mtime_ms}]`（都按路径字典序）、",
+          "`budget: {used, limit, estimated, over}`（`estimated` 恒为 true，`over` 表示**任何一项**上限被触发、正文本轮被整体扣下）、`problems: [{path, code, message}]`（`code` 是 `not_text` / `too_large` / `too_many` / `over_budget` / `unreadable`）、",
+          "`injection_text`：成员会话本轮实际看到的 Track 段原文（archived 时是那一行归档提示；超限时是那一行说明）。`track.json` 损坏时详情是带 `broken` 的摘要加空列表。"
+        ]
+      },
+      "changed": {
+        "type": "object",
+        "nullable": true,
+        "doc": "**只有 kind=track 有**。`track_action` 成功时是 `{track_id, action}`（`create` 时 `track_id` 是新生成的 id），其余回应是 `null`。"
+      },
+      "bound": {
+        "type": "object",
+        "nullable": true,
+        "doc": "**只有回应 `track_bind` 的 kind=track 有**：键在即表示这一条是绑定结果。成功加入是 `{id, title, status}`，成功移出是 `null`；失败时是 `null` 并带 `error`（所以前端判断成败看 `error`，不看 `bound` 是否为空）。"
+      },
+      "error": {
+        "type": "object",
+        "nullable": true,
+        "doc": "**只有 kind=track 有**。成功时 `null`，失败时 `{code, message}`：`bad_request` / `bad_id` / `bad_title` / `not_found` / `bad_state`（状态迁移不合法、绑定 archived、删除未归档）/ `broken` / `unknown_action` / `locked`（另一个会话正在改这个 Track，稍后重试）/ `io`。`message` 是给人看的英文整句。**拒绝走这里而不是只发 notice**：Track 视图是盖在对话上的一层，notice 会画在它背后。"
       }
     },
     "required": ["v", "t", "kind"]
@@ -551,6 +593,7 @@
           "`starred`（布尔）和 `title`（字符串，没有则空串）从 protocol 23 起**每一行都带**，理由同 `archived`：",
           "缺字段会变成「false / 空」的第二种说法。旧 runtime 不带这两个键，前端按 false / 空串读。",
           "`title` 是人起的名字，**和 `preview` 并排**：有 title 画 title，否则画 preview。",
+          "`track_id`（protocol 24 起）**每一行都带**：会话所属 Track 的 id，不属于任何 Track 时是 `null`。它从会话 metadata 的 `track` 引用读出，**不核对 Track 是否还在**（前端拿 `tracks` 列表去对）。旧 runtime 没有这个键，前端按 `null` 读。",
           "**收藏的行不受清单上限截断**：上限只约束没标记的行，所以清单可以比上限长；收藏的行仍按创建时间排在其余行之后（它们都比上限内的行更旧）。"
         ]
       }

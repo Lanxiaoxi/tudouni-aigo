@@ -39,6 +39,10 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { StreamView } from '@/components/stream/StreamView';
 import { SessionBoard } from '@/components/board/SessionBoard';
 import { TicketBoard } from '@/components/board/TicketBoard';
+import { TrackView } from '@/components/track/TrackView';
+import { TracksBoard } from '@/components/track/TracksBoard';
+import { TrackDialogs } from '@/components/track/TrackDialogs';
+import { TrackArchivedBanner } from '@/components/track/TrackBanner';
 import { PanelHost } from '@/components/panels/PanelHost';
 import { PermissionModal } from '@/components/modals/PermissionModal';
 import { QuestionModal } from '@/components/modals/QuestionModal';
@@ -191,7 +195,15 @@ export function App() {
   const [streamLift, setStreamLift] = useState(false);
   const prevView = useRef(view);
   useEffect(() => {
-    if ((prevView.current === 'board' || prevView.current === 'tickets') && view === 'stream') setStreamLift(true);
+    if (
+      (prevView.current === 'board' ||
+        prevView.current === 'tickets' ||
+        prevView.current === 'track' ||
+        prevView.current === 'tracks') &&
+      view === 'stream'
+    ) {
+      setStreamLift(true);
+    }
     prevView.current = view;
   }, [view]);
 
@@ -347,6 +359,7 @@ export function App() {
                     `SessionProblem` already owns the column it says the same
                     thing, so the strip stands down. */}
                 {view !== 'session-problem' ? <ConnectionLostBanner /> : null}
+                {view === 'stream' || view === 'welcome' ? <TrackArchivedBanner /> : null}
                 {/* The summary row stands in for the right rail once it is folded,
                     so it is drawn **under the session bar and inside the
                     conversation column** — the same width as the row above it,
@@ -377,6 +390,10 @@ export function App() {
                     <SessionBoard />
                   ) : view === 'tickets' ? (
                     <TicketBoard />
+                  ) : view === 'track' ? (
+                    <TrackView />
+                  ) : view === 'tracks' ? (
+                    <TracksBoard />
                   ) : view === 'onboarding' ? (
                     <Onboarding />
                   ) : view === 'welcome' ? (
@@ -471,6 +488,7 @@ export function App() {
           leaves it, and close ends the session it belongs to). */}
       <CloseConfirm />
       <ConfigSyncPromptModal />
+      <TrackDialogs />
       </ErrorBoundary>
     </TooltipPrimitive.Provider>
   );

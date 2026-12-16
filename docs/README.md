@@ -57,6 +57,7 @@
 
 - [ticket.md](design/ticket.md) — Ticket：把 todo 从 Task 拆出来，做成任务级工作单元（状态机、`ticket_bind` / `ticket_report` 回报通道、Ticket board 与两个入口、为团队能力预留的扩展口、外部程序投递工单的 inbox）。**状态：已实现**（runtime：`internal/runtime/ticket.go`、`internal/state/ticket.go`、`internal/tools/builtin/ticket.go`，协议 18；桌面端：`desktop/tudouni-aigo-desktop/src/ticket/`（含 `inbox.ts`）、`src/state/slices/tickets.ts` / `ticketRuns.ts`、`src/state/ticketLanding.ts`、`src/components/board/TicketBoard.tsx`，Rust 侧 `src-tauri/src/tickets_data.rs`）。数据在 `~/.tudouni/tickets/`：`tickets.json` 是记录，`inbox/` 是投递口，`processed/` 是已处理的投递（§6.3、§6.7）。**执行者与多会话部分已被 ticket-notes.md 取代**（见下一条）。
 - [ticket-notes.md](design/ticket-notes.md) — Ticket Worker 与 Notes：把 Assignment 还原成 worker 层（Ticket → worker → 多个平等会话，`tickets.json` schema 2），以及随工单生灭、每轮注入所有在场会话的笔记（人在卡片上写、agent 经 `ticket_note` 工具写，正本在桌面端，协议 22）。**状态：已实现**（runtime：`internal/state/ticket.go`、`internal/tools/builtin/ticket_note.go`，`VERSION` 7.7.0；桌面端 8.0.0：`src/ticket/migrate.ts`、`machine.ts`、`src/state/ticketBind.ts`、`TicketBoard.tsx`）。ticket.md 的第三节、第四节状态机表、6.1 实体与这份冲突时，以这份为准。
+- [track.md](design/track.md) — Track：工作区与会话之间的主题上下文层。`<workspace>/.tudouni/tracks/<id>/` 下 `context/` 每轮全文注入成员会话、`files/` 只列清单按需读；active / paused / archived，归档即退出注入；成员关系只在会话 metadata 里；`.tudouni/` 仍是 control plane（agent 文件工具只读）。**状态：已实现**（runtime 7.24.0、协议 24；桌面端 8.20.0）。线上形状与数值在 [track-contract.md](design/track-contract.md)。
 
 **还没做的方案，别当成现状读：**
 

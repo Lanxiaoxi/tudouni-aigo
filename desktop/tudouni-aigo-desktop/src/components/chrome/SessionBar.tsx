@@ -2,6 +2,7 @@ import { LayoutGrid, Ticket as TicketIcon, PanelLeft, PanelLeftClose, PanelRight
 import { railBlocked, selectBoardAvailable, useApp, useSessionField } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import { Fact, Tip } from '@/components/ui/kit';
+import { SessionTrackTag } from '@/components/track/SessionTrackTag';
 
 /**
  * §1·2 Session bar: session id, resumed or new, model, thinking, effort and
@@ -306,6 +307,7 @@ export function SessionBar({ canFind }: { canFind: boolean }) {
       {boardButton}
       {ticketButton}
       {facts}
+      <SessionTrackTag />
       {findButton}
       {rightToggle}
     </div>

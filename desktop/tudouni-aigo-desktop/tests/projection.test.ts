@@ -201,7 +201,7 @@ test('the envelope version is the one hard failure point', () => {
   // reports 12 draws a button whose message the runtime drops, and this
   // assertion is the one that caught the code index's bump being forgotten
   // here.
-  assert.equal(PROTOCOL_VERSION, 23);
+  assert.equal(PROTOCOL_VERSION, 24);
 
   // Decoding an `init` from a **3** runtime still works: the field is documented
   // as survivable, and the capture in `tests/fixtures/opening.jsonl` is one, so

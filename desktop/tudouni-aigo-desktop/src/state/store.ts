@@ -41,6 +41,7 @@ import { ticketsSlice } from './slices/tickets';
 import { ticketRunsSlice } from './slices/ticketRuns';
 import { workspaceDockSlice } from './slices/workspaceDock';
 import { onboardingSlice } from './slices/onboarding';
+import { tracksSlice } from './slices/tracks';
 import { loadWorkspaceUi } from './workspaceDock/persist';
 
 
@@ -109,6 +110,13 @@ export function createAppStore() {
     closePrompt: false,
     questionMinimizedId: null,
     board: null,
+    tracks: {},
+    trackOpen: null,
+    trackDialog: null,
+    trackProblem: null,
+    trackGroup: prefs.trackGroup,
+    trackFolds: prefs.trackFolds,
+    trackLast: prefs.trackLast,
     // The usage panel's snapshot: window-level (see `storeShape`), `null` until
     // the first open of the panel asks for it.
     usage: null,
@@ -184,6 +192,7 @@ export function createAppStore() {
       ...ticketRunsSlice(ctx),
       ...workspaceDockSlice(ctx),
       ...onboardingSlice(ctx),
+      ...tracksSlice(ctx),
     };
   });
 }

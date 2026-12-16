@@ -24,6 +24,7 @@ import (
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/terminal"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/tools"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/tools/builtin"
+	"github.com/Lanxiaoxi/tudouni-aigo/internal/track"
 )
 
 // OpenRuntime assembles a runtime.
@@ -390,6 +391,10 @@ func OpenRuntime(options Options) (*Runtime, error) {
 	runtimeValue.Tools = registry.Tools
 	runtimeValue.Skills = registry.Skills
 	runtimeValue.onTicketEvent = options.OnTicketEvent
+	// The Track injector reads the workspace's `.tudouni/tracks` on every request;
+	// it holds no Track state of its own beyond a render cache.
+	runtimeValue.Tracks = track.NewInjector(track.NewStore(workspace.Root()))
+	runtimeValue.openingNotices = options.OpeningNotices
 	// A resumed session comes back with its binding in metadata, so the reporting
 	// tool has to be registered here too, not only when a `ticket_bind` arrives.
 	if err := runtimeValue.applyTicketTool(); err != nil {

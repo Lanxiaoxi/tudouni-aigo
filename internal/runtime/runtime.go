@@ -20,6 +20,7 @@ import (
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/subagent"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/terminal"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/tools"
+	"github.com/Lanxiaoxi/tudouni-aigo/internal/track"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/tools/builtin"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/usage"
 )
@@ -116,6 +117,9 @@ type Options struct {
 	// protocol.RuntimeHooks.OnTicketEvent. Nil is the ordinary case for an in-process
 	// front end: the report is still recorded in session metadata.
 	OnTicketEvent func(payload map[string]any)
+	// OpeningNotices are sentences about how this session was started, sent right
+	// after `init`. See PrepareTrackLaunch.
+	OpeningNotices []map[string]any
 }
 
 // Runtime is one assembled session.
@@ -286,6 +290,21 @@ type Runtime struct {
 	// a credential notice is — see DrainHookNotices.
 	hookNoticesMu sync.Mutex
 	hookNotices   []map[string]any
+	// Tracks renders this workspace's Tracks into the payload tail and answers the
+	// Track protocol messages (protocol 24). Nil only in tests that build a Runtime
+	// by hand, and every use is nil-safe.
+	Tracks *track.Injector
+	// trackNoticeKey is the reason of the last Track notice sent, so the same
+	// reason is said once per session rather than once per model step (the tail is
+	// rebuilt on every request). Guarded by trackMu: the tail is built on the turn's
+	// goroutine and a bind arrives on the protocol's read loop.
+	trackMu        sync.Mutex
+	trackNoticeKey string
+	// openingNotices are sentences about how the session was started (today: a
+	// `--track` that was not honoured). They are sent as ordinary notices right
+	// after `init` (protocol.OpeningNoticer) rather than folded into `init.notices`.
+	openingMu      sync.Mutex
+	openingNotices []map[string]any
 	// sessionEndOnce makes `session_end` fire exactly once per runtime. A session
 	// switch and a shutdown close the same runtime through two different methods,
 	// and a hook that writes a report must not write it twice.

@@ -112,8 +112,20 @@ export const ENVELOPE_VERSION = 1;
  *
  * **23** is starred and renamed sessions: `session_star` / `session_rename`
  * in, and `starred` / `title` on every `sessions` row.
+ *
+ * **24** is Track, the topic-level context layer (docs/design/track.md,
+ * track-contract.md): `track_list` / `track_action` / `track_bind` in, the
+ * `track` kind on the `ui` channel, `init.track`, `sessions.items[].track_id`.
  */
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
+
+/**
+ * The first protocol that understands the Track messages. A runtime below it
+ * drops `track_list` / `track_action` / `track_bind` silently, so every control
+ * that sends one is hidden (not disabled-and-silent) and the surface says the
+ * runtime is too old.
+ */
+export const TRACK_MIN_PROTOCOL = 24;
 
 /**
  * The first protocol that understands `session_star` / `session_rename`. A
@@ -259,6 +271,18 @@ export interface InitMsg {
   /** The Ticket this session is bound to (protocol 18). `null` when unbound;
    *  absent from a runtime that predates the field, which reads the same. */
   ticket?: InitTicket | null;
+  /** The Track this session belongs to (protocol 24). The key is always there
+   *  from a runtime that knows Track; absent from one that does not. */
+  track?: InitTrack | null;
+}
+
+/** `init.track`: `status` is read from disk at the time, and is `missing` (with an
+ *  empty title) when the Track directory is gone, `broken` when the directory is
+ *  there but `track.json` cannot be read (the binding is kept). */
+export interface InitTrack {
+  id: string;
+  title: string;
+  status: TrackStatus | 'missing' | 'broken';
 }
 
 /** One `ticket_report` call as the session's metadata keeps it. Unlike the
@@ -1695,7 +1719,108 @@ export interface UiTicketNoteMsg {
   at_ms: number;
 }
 
+/* ============================================================
+   Track (protocol 24)
+   ============================================================ */
+
+export type TrackStatus = 'active' | 'paused' | 'archived';
+
+export type TrackActionKind =
+  | 'create'
+  | 'rename'
+  | 'pause'
+  | 'resume'
+  | 'archive'
+  | 'reopen'
+  | 'delete';
+
+/** One row of `ui(track).tracks`. `session_count` is not here: the desktop
+ *  derives it from the session list's `track_id`. */
+export interface TrackSummary {
+  id: string;
+  title: string;
+  status: TrackStatus;
+  created_at_ms: number;
+  updated_at_ms: number;
+  /** 0 means "never archived". */
+  archived_at_ms: number;
+  context_file_count: number;
+  context_bytes: number;
+  resource_file_count: number;
+  resource_bytes: number;
+  /** "" is healthy; otherwise the reason `track.json` could not be read. A
+   *  broken row carries no trustworthy status and is never injected. */
+  broken: string;
+}
+
+export interface TrackContextFile {
+  /** `context/...`, relative to the Track root. */
+  path: string;
+  size: number;
+  mtime_ms: number;
+  injected: boolean;
+  /** "" when fine, else a problem code. */
+  problem: string;
+}
+
+export interface TrackResourceFile {
+  /** `files/...`, relative to the Track root. */
+  path: string;
+  size: number;
+  mtime_ms: number;
+}
+
+export type TrackProblemCode =
+  | 'not_text'
+  | 'too_large'
+  | 'too_many'
+  | 'over_budget'
+  | 'unreadable';
+
+export interface TrackProblem {
+  path: string;
+  code: TrackProblemCode | string;
+  message: string;
+}
+
+export interface TrackBudget {
+  used: number;
+  limit: number;
+  /** Always true: the number is an estimate, never a tokenizer's count. */
+  estimated: boolean;
+  over: boolean;
+}
+
+export interface TrackDetail extends TrackSummary {
+  /** Workspace-relative, forward slashes: `.tudouni/tracks/<id>`. */
+  root: string;
+  context_files: TrackContextFile[];
+  resource_files: TrackResourceFile[];
+  budget: TrackBudget;
+  problems: TrackProblem[];
+  /** What a member session's tail section says right now, verbatim. */
+  injection_text: string;
+}
+
+/** `ui(track)`. One shape for every answer: a list, a detail, a lifecycle
+ *  result, a bind result and a refusal.
+ *
+ *  `bound` is **only** present as the answer to `track_bind`: the key being there
+ *  is the statement, and a `null` value means "moved out". Absent is a different
+ *  thing entirely, so a reader must test the key and not the value. */
+export interface UiTrackMsg {
+  v: number;
+  t: 'ui';
+  kind: 'track';
+  tracks?: TrackSummary[];
+  detail?: TrackDetail | null;
+  changed?: { track_id: string; action: TrackActionKind } | null;
+  bound?: { id: string; title: string; status: TrackStatus } | null;
+  error?: { code: string; message: string } | null;
+}
+
 export type UiMsg =
+  | UiTrackMsg
   | UiTicketReportMsg
   | UiTicketTurnEndMsg
   | UiTicketNoteMsg
@@ -1789,6 +1914,11 @@ export interface SessionListItem {
    * (protocol 23). Empty means "show the preview", it is not a name.
    */
   title: string;
+  /**
+   * The Track this session belongs to (protocol 24), or `null`. Absent from an
+   * older runtime, which the adapter reads as `null`.
+   */
+  track_id?: string | null;
 }
 
 export interface SessionsMsg {
@@ -2002,6 +2132,16 @@ export type FrontendMsg =
       reason?: string;
       config?: Partial<MemoryConfig>;
     }
+  /** Ask for the workspace's Tracks (`ui(track)`); with `track_id`, that Track's
+   *  detail too. Gate on protocol 24. */
+  | { v: number; t: 'track_list'; track_id?: string }
+  /** One Track lifecycle verb (protocol 24). `create` takes `title`; `rename` takes
+   *  `track_id` and `title`; the rest take `track_id`. The answer is a `ui(track)`
+   *  with `changed` (or `error`). Never optimistic: the desktop draws what comes back. */
+  | { v: number; t: 'track_action'; action: TrackActionKind; track_id?: string; title?: string }
+  /** Move this session into a Track, or out of it. **The `track` key must be
+   *  present** — `null` is "move out"; a message without it is refused. */
+  | { v: number; t: 'track_bind'; track: string | null }
   /** Ask for the hooks panel's whole snapshot (`ui(hooks)`). Gate on protocol 16. */
   | { v: number; t: 'hooks_list' }
   /** Write the user's hooks file. One verb, the whole document: a per-field verb

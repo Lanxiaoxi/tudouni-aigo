@@ -42,6 +42,7 @@ const EMPTY_BLOCKS: Record<SidebarBlockKey, boolean> = {
   jobs: true,
   mcp: true,
   ssh: true,
+  track: true,
 };
 
 /**
@@ -119,6 +120,12 @@ type Prefs = {
   dockDetached: boolean;
   /** Where the detached window was, physical pixels; `null` = default place. */
   dockWindowRect: DockWindowRect | null;
+  /** The left rail's session grouping: by Track, or the plain list. */
+  trackGroup: 'track' | 'flat';
+  /** Folded Track groups in the rail, by Track id (plus the two fixed groups). */
+  trackFolds: Record<string, boolean>;
+  /** Per workspace, the Track last chosen on purpose (default for a new session). */
+  trackLast: Record<string, string>;
 };
 
 /**
@@ -137,6 +144,16 @@ export function sanitizeDockWindowRect(raw: unknown): DockWindowRect | null {
   if (x === null || y === null || width === null || height === null) return null;
   if (width <= 0 || height <= 0) return null;
   return { x, y, width, height };
+}
+
+/** A string-keyed map whose values are all of one primitive type; anything else is dropped. */
+function sanitizeMap(raw: unknown, type: 'boolean' | 'string'): Record<string, boolean | string> {
+  const out: Record<string, boolean | string> = {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === type) out[key] = value as boolean | string;
+  }
+  return out;
 }
 
 /**
@@ -165,6 +182,9 @@ export function loadPrefs(source?: string | null): Prefs {
     dockTermMaximized: false,
     dockDetached: false,
     dockWindowRect: null,
+    trackGroup: 'track',
+    trackFolds: {},
+    trackLast: {},
   };
   try {
     const raw = source !== undefined ? source : localStorage.getItem('aigo.prefs');
@@ -243,6 +263,9 @@ export function loadPrefs(source?: string | null): Prefs {
         typeof parsed.dockTermMaximized === 'boolean' ? parsed.dockTermMaximized : fallback.dockTermMaximized,
       dockDetached: typeof parsed.dockDetached === 'boolean' ? parsed.dockDetached : fallback.dockDetached,
       dockWindowRect: sanitizeDockWindowRect(parsed.dockWindowRect),
+      trackGroup: parsed.trackGroup === 'flat' ? 'flat' : 'track',
+      trackFolds: sanitizeMap(parsed.trackFolds, 'boolean') as Record<string, boolean>,
+      trackLast: sanitizeMap(parsed.trackLast, 'string') as Record<string, string>,
     };
   } catch {
     return fallback;
@@ -290,6 +313,9 @@ export function persistPrefs(s: AppStore, quiet?: { key: string; value: QuietMod
         dockTermMaximized: s.dockTermMaximized,
         dockDetached: s.dockDetached,
         dockWindowRect: s.dockWindowRect,
+        trackGroup: s.trackGroup,
+        trackFolds: s.trackFolds,
+        trackLast: s.trackLast,
       }),
     );
   } catch {

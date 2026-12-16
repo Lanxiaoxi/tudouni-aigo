@@ -49,6 +49,10 @@ type options struct {
 	cli           bool
 	stdio         bool
 	session       string
+	// track is `--track <id>`: join a new session to this Track. trackLaunch is
+	// its one-shot carrier into openRuntime (see runtime.TrackLaunch).
+	track         string
+	trackLaunch   *runtime.TrackLaunch
 	showList      bool
 	showSkills    bool
 	showHooks     bool
@@ -182,6 +186,7 @@ func run(argv []string) int {
 	if opts.noStream {
 		opts.stream = false
 	}
+	opts.trackLaunch = runtime.NewTrackLaunch(opts.track, opts.session)
 
 	booted, err := runtime.Boot()
 	if err != nil {
@@ -231,6 +236,7 @@ func run(argv []string) int {
 		}
 		return tui.Run(tui.Options{
 			SessionID: opts.session,
+			Track:     opts.track,
 			Autopilot: opts.autopilot,
 			Stream:    tuiStream,
 			Debug:     opts.debug,
@@ -373,6 +379,7 @@ func parse(argv []string) (options, error) {
 	flags.StringVar(&opts.workspaceID, "workspace-id", "", "the workspace's stable id (required with --workspace-host)")
 	flags.StringVar(&opts.root, "root", "", "the workspace directory for --workspace-host (default: the current directory)")
 	flags.StringVar(&opts.session, "session", "", "session id (a new one is created when it does not exist)")
+	flags.StringVar(&opts.track, "track", "", "join a new session to this Track (ignored for --session, or for a session that already exists)")
 	flags.BoolVar(&opts.showList, "list", false, "list saved sessions and exit")
 	flags.BoolVar(&opts.showSkills, "skills", false, "list the skills this workspace offers and exit")
 	flags.BoolVar(&opts.showHooks, "hooks", false, "list the hook scripts this machine has configured and exit")
@@ -436,6 +443,7 @@ func usageText() string {
 		"  --cli             the line-oriented REPL, not the full-screen interface",
 		"  --tui             force the full-screen interface",
 		"  --session <id>    use (or create) a session with this id",
+		"  --track <id>      join a new session to this Track (ignored together with --session)",
 		"  --list            list saved sessions",
 		"  --skills          list this workspace's skills",
 		"  --hooks           list this machine's hook scripts (from " + runtime.HooksFile() + ")",
@@ -471,6 +479,21 @@ func openRuntime(booted runtime.Booted, sessionID string,
 		return nil, err
 	}
 
+	// `--track` is honoured once, for the first runtime this process opens, and only
+	// when that runtime is a brand-new session. What was not honoured is said as a
+	// notice right after `init` (the in-process REPL has no such hook, so it says it
+	// on stderr).
+	var opening []map[string]any
+	if trackID, sessionFlag, ok := opts.trackLaunch.Take(); ok {
+		opening = runtime.ApplyTrackLaunch(session, resumed, trackID, sessionFlag)
+		if !opts.stdio {
+			for _, item := range opening {
+				fmt.Fprintln(os.Stderr, item["text"])
+			}
+			opening = nil
+		}
+	}
+
 	// The two channels the runtime uses to reach a person.
 	//
 	// **They come from the front end when there is one.** `--runtime-stdio` puts the
@@ -501,6 +524,7 @@ func openRuntime(booted runtime.Booted, sessionID string,
 	value, err := runtime.OpenRuntime(runtime.Options{
 		Booted:      booted,
 		Session:     session,
+		OpeningNotices: opening,
 		Frontend:    frontendName(opts.stdio, os.Getenv(frontendEnv)),
 		Channels:    channels,
 		Autopilot:   opts.autopilot,

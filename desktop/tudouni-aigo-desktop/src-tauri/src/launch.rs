@@ -85,6 +85,22 @@ pub struct AttachOptions {
     /// the same terms. The runtime refuses a level the model does not take
     /// rather than sending it to the endpoint.
     effort: Option<String>,
+    /// `--track <id>`: join this Track from the first turn. Only meaningful for
+    /// a **new** session — the runtime ignores it next to `--session` and says
+    /// so in a notice, so it is never passed together with a session id here.
+    /// `None` and an empty string both mean "no Track".
+    #[serde(default)]
+    track: Option<String>,
+}
+
+/// The `--track` value to pass, or `None`. A resumed session never gets one:
+/// the binding lives in the session's own metadata and a flag must not be able
+/// to rewrite it (docs/design/track-contract.md, section 4).
+fn track_arg(options: &AttachOptions) -> Option<String> {
+    if options.session_id.as_deref().map_or(false, |id| !id.is_empty()) {
+        return None;
+    }
+    fallback_arg(options.track.as_deref())
 }
 
 /// Where the runtime binary lives.
@@ -211,6 +227,9 @@ pub(crate) fn spawn(
     }
     if let Some(effort) = options.effort.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         command.arg("--effort").arg(effort);
+    }
+    if let Some(track) = track_arg(options) {
+        command.arg("--track").arg(track);
     }
 
     command
@@ -585,6 +604,7 @@ pub(crate) fn pre_spawn(app: &AppHandle) {
         ericai: if pref.ericai { Some(true) } else { None },
         model: pref.model.clone(),
         effort: pref.effort.clone(),
+        track: None,
     };
     let key = match spawn(app, &options) {
         Ok(key) => key,
@@ -699,7 +719,10 @@ pub(crate) fn adopt_or_spawn(app: &AppHandle, options: &AttachOptions) -> Result
     let requested = requested_launch(options);
     let adoptable = options.binary.is_none()
         && options.session_id.as_deref().map_or(true, |id| id.is_empty())
-        && options.autopilot != Some(true);
+        && options.autopilot != Some(true)
+        // A pre-spawned child was started without `--track`, and a Track
+        // binding cannot be added to a running process by a flag.
+        && track_arg(options).is_none();
 
     let mut stale: Option<SharedProcess> = None;
     {

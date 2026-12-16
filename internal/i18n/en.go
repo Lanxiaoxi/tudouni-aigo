@@ -740,6 +740,21 @@ var catalog = map[string]string{
 	"channels.ticket.unsupported":     "this runtime does not accept ticket bindings, so the agent cannot report on the ticket",
 	"channels.ticket.refused":         "the ticket binding was refused: {problem}",
 
+	// --- Tracks (protocol 24) -----------------------------------------------
+	"channels.track.no_session":   "no session is loaded, so there is nothing to answer a Track message with",
+	"channels.track.unsupported":  "this runtime does not support Tracks",
+	"channels.track.needs_action": "track_action needs an `action`",
+	"channels.track.needs_string": "the Track message's `{field}` must be a string",
+	"channels.track.bind_missing": "track_bind needs a `track` key (a Track id to join, or null to leave)",
+	"channels.track.bind_needs_id": "track_bind: `track` must be a non-empty Track id or null",
+
+	"notice.track.broken":              "Track {id} cannot be used, so this turn has no Track context: {problem}",
+	"notice.track.over":                "Track \"{title}\" is over its injection limit, so none of it is injected until it is tidied up: {reason}",
+	"notice.track.missing":             "the Track this session belonged to ({id}) no longer exists, so the session was taken out of it",
+	"notice.track.launch_with_session": "--track was ignored: it only applies to a new session, and --session was given",
+	"notice.track.launch_resumed":      "--track was ignored: it only applies to a new session, and this one already exists",
+	"notice.track.launch_refused":      "--track {id} was not applied: {problem}",
+
 	"ticket.report.unbound":          "This session is no longer bound to a ticket, so the report was not recorded. Carry on without ticket_report; tell the user in your answer what you did or what you need.",
 	"ticket.report.needs_summary":    "summary is required: say in a sentence or two what was done (status=done) or where you are stuck (status=blocked).",
 	"ticket.report.needs_question":   "status=blocked needs `question`: ask the one specific thing only the user can answer. If you are stuck for another reason, work on it further; if you only need a decision, ask it as the question.",

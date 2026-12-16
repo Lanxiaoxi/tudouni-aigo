@@ -157,6 +157,14 @@ func (r *Runtime) notes() string {
 	if note := r.memoryNote(); note != "" {
 		parts = append(parts, note)
 	}
+	// [track] The topic this session belongs to. It sits after the memory block and
+	// above the goal for the same reason memory does: it is background that several
+	// sessions share, while the goal and the task list describe *this* turn and have
+	// to stay closest to the token being generated. A sub-agent never gets it: its
+	// tail is built from `notesFrom`, not from here.
+	if note := r.trackNote(); note != "" {
+		parts = append(parts, note)
+	}
 	// The goal, if this session has one. It is rendered from the same board the
 	// goal tools write through, so the model cannot be told one thing here and
 	// another thing by get_goal.

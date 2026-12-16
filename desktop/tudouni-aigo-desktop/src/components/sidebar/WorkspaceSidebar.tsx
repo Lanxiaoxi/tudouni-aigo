@@ -8,7 +8,7 @@ import {
 import { CloseWorkspaceConfirm, type PendingWorkspaceClose } from '@/components/dock/CloseWorkspaceConfirm';
 import { workspaceIdOf } from '@/workspaceHost';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Copy, Download, FolderOpen, FolderPlus, Folder, MessageSquare, Network, Pencil, Plus, Search, Server, RefreshCw, Star, Trash2, Unplug, Wrench, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Copy, Layers, Download, FolderOpen, FolderPlus, Folder, MessageSquare, Network, Pencil, Plus, Search, Server, RefreshCw, Star, Trash2, Unplug, Wrench, X } from 'lucide-react';
 import { ContextMenu, type MenuItem } from '@/components/dock/ContextMenu';
 import { SESSION_META_MIN_PROTOCOL } from '@/protocol/types';
 import { SESSION_TITLE_MAX } from '@/state/slices/modals';
@@ -28,6 +28,11 @@ import {
   type RowStatus,
 } from '@/state/store';
 import { SessionDot } from '@/components/sidebar/SessionDot';
+import { FixedGroupHead, NewSessionSplit, TrackGroupHead, TrackTag } from '@/components/track/RailTracks';
+import { describeTrackFailure, useTrackedRows, useWorkspaceTracks } from '@/components/track/useTracks';
+import { selectTrackAvail } from '@/state/selectors/tracks';
+import { groupByTrack, isFolded, type TrackBucket } from '@/track/model';
+import type { VmSessionListItem } from '@/runtime/adapt';
 import { useT } from '@/i18n/useT';
 import { checkWorkspace, chooseWorkspaceDirectory, isHosted, revealLocalFile, searchSessions, type SessionSearchHit } from '@/runtime/tauri';
 import { copyText } from '@/utils/clipboard';
@@ -486,11 +491,23 @@ export function WorkspaceSidebar() {
   const sessionSearchActive = sessionSearchOpen && sessionQuery.trim() !== '';
   // A search hit wins over the star filter: while a word is in, the hits are the
   // list and the saved rows are not drawn, so there is nothing to stack on.
+  // The saved rows with each live session's Track overlaid (its binding is the
+  // runtime's latest answer; the file may not have caught up with a bind yet).
+  const trackedRows = useTrackedRows();
   const visibleSessions = useMemo(
-    () => (starredOnly ? savedSessions.active.filter((row) => row.starred) : savedSessions.active),
-    [starredOnly, savedSessions.active],
+    () => (starredOnly ? trackedRows.filter((row) => row.starred) : trackedRows),
+    [starredOnly, trackedRows],
   );
-  const menuRow = sessionMenu === null ? undefined : savedSessions.active.find((row) => row.id === sessionMenu.id);
+  const menuRow = sessionMenu === null ? undefined : trackedRows.find((row) => row.id === sessionMenu.id);
+  const tracks = useWorkspaceTracks();
+  const trackAvail = useApp(selectTrackAvail);
+  const trackGroupMode = useApp((s) => s.trackGroup);
+  const trackFolds = useApp((s) => s.trackFolds);
+  const setTrackGroup = useApp((s) => s.setTrackGroup);
+  const toggleTrackFold = useApp((s) => s.toggleTrackFold);
+  const moveSessionToTrack = useApp((s) => s.moveSessionToTrack);
+  /** The sentence the last failed Track act in this rail ended with. */
+  const [trackNote, setTrackNote] = useState<string | null>(null);
   // The row the menu was opened on can leave the list under it (deleted, or
   // archived from another window); a menu for a row that is gone would act on
   // nothing.
@@ -602,6 +619,116 @@ export function WorkspaceSidebar() {
    */
   const blockedByBoard = blocked || boardOpen;
 
+  /* ---- Tracks in the rail ---- */
+  /** Group only when there is something to group by: a workspace with no Track
+   *  keeps the plain list it always had, so the feature costs nothing until used. */
+  const grouped = trackGroupMode === 'track' && trackAvail !== 'old' && tracks.loaded && tracks.list.length > 0;
+  const trackTitleOf = (id: string | null | undefined): string =>
+    id === null || id === undefined ? '' : (tracks.list.find((item) => item.id === id)?.title ?? '');
+  const savedTrackId = (sessionId: string): string | null =>
+    trackedRows.find((row) => row.id === sessionId)?.trackId ?? null;
+
+  /** The saved rows, in the rail's Track groups (or flat). `renderRow` draws one row. */
+  function renderGrouped(renderRow: (item: VmSessionListItem) => ReactNode): ReactNode {
+    if (!grouped) return visibleSessions.map(renderRow);
+    const can = trackAvail === 'ok';
+    const sections = groupByTrack(visibleSessions, tracks.list, true);
+    const trackBlock = (bucket: TrackBucket<VmSessionListItem>, defaultFolded: boolean) => {
+      const folded = isFolded(trackFolds, bucket.track.id, defaultFolded);
+      return (
+        <div key={bucket.track.id} className="lb-trk-group">
+          <TrackGroupHead
+            track={bucket.track}
+            count={bucket.rows.length}
+            folded={folded}
+            onToggle={() => toggleTrackFold(bucket.track.id, defaultFolded)}
+            disabled={blocked}
+            can={can}
+            onProblem={setTrackNote}
+          />
+          {folded ? null : <div className="lb-trk-rows">{bucket.rows.map(renderRow)}</div>}
+        </div>
+      );
+    };
+    const noneFolded = isFolded(trackFolds, 'none');
+    const archivedFolded = isFolded(trackFolds, 'archived', true);
+    return (
+      <>
+        {sections.active.map((bucket) => trackBlock(bucket, false))}
+        {sections.paused.map((bucket) => trackBlock(bucket, false))}
+        {sections.none.length > 0 ? (
+          <div className="lb-trk-group">
+            <FixedGroupHead
+              label={t('track.unfiled')}
+              count={sections.none.length}
+              folded={noneFolded}
+              onToggle={() => toggleTrackFold('none')}
+            />
+            {noneFolded ? null : <div className="lb-trk-rows">{sections.none.map(renderRow)}</div>}
+          </div>
+        ) : null}
+        {sections.archived.length > 0 ? (
+          <div className="lb-trk-group">
+            <FixedGroupHead
+              label={t('lb.track.archivedGroup', { n: sections.archived.length })}
+              count={sections.archived.reduce((n, bucket) => n + bucket.rows.length, 0)}
+              folded={archivedFolded}
+              onToggle={() => toggleTrackFold('archived', true)}
+            />
+            {archivedFolded ? null : sections.archived.map((bucket) => trackBlock(bucket, true))}
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  /** The session menu's Track entries. The menu has no submenus, so each Track is
+   *  its own "Move to ..." item, set apart from the rest by a rule. */
+  function trackMenuItems(row: VmSessionListItem): MenuItem[] {
+    if (trackAvail === 'old') {
+      return [
+        {
+          id: 'track-old',
+          label: t('lb.track.oldHint'),
+          icon: <Layers size={13} />,
+          disabled: true,
+          separatorBefore: true,
+          onSelect: () => undefined,
+        },
+      ];
+    }
+    if (trackAvail !== 'ok') return [];
+    const move = (id: string | null) => {
+      setTrackNote(null);
+      void moveSessionToTrack(row.id, id).then((result) => {
+        if (!result.ok) setTrackNote(t('lb.track.moveFailed', { reason: describeTrackFailure(t, result) }));
+      });
+    };
+    const movable = tracks.list.filter(
+      (item) => item.broken === '' && item.status !== 'archived' && item.id !== row.trackId,
+    );
+    const items: MenuItem[] = movable.map((track, index) => ({
+      id: `mv:${track.id}`,
+      label: t('lb.track.moveTo', { name: track.title }),
+      icon: <Layers size={13} />,
+      title: t('lb.track.moveHint'),
+      separatorBefore: index === 0,
+      onSelect: () => move(track.id),
+    }));
+    items.push({
+      id: 'mv-new',
+      label: t('lb.track.newTrackMove'),
+      icon: <Plus size={13} />,
+      title: t('lb.track.moveHint'),
+      separatorBefore: movable.length === 0,
+      onSelect: () => useApp.getState().setTrackDialog({ kind: 'create', moveSessionId: row.id }),
+    });
+    if (row.trackId !== null && row.trackId !== undefined) {
+      items.push({ id: 'mv-out', label: t('lb.track.moveOut'), onSelect: () => move(null) });
+    }
+    return items;
+  }
+
   /* ---- the workspace row's context menu ----
      One state for both row kinds: only one menu is ever open, and a remote
      row is named by its entry id while a local one is named by its path. */
@@ -708,17 +835,7 @@ export function WorkspaceSidebar() {
   return (
     <aside className="app-leftbar" aria-label={t('lb.workspaces')}>
       <div className="lb-new">
-        <Tip label={t('lb.newSessionHint')}>
-          <button
-            type="button"
-            className="lb-new-btn"
-            disabled={blockedByBoard}
-            onClick={() => void openSession(null)}
-          >
-            <Plus size={15} />
-            {t('lb.newSession')}
-          </button>
-        </Tip>
+        <NewSessionSplit disabled={blockedByBoard} />
       </div>
 
       <div className="lb-scroll scroll-fade">
@@ -1084,6 +1201,7 @@ export function WorkspaceSidebar() {
                   title: metaTip,
                   onSelect: () => startRename(row),
                 },
+                ...trackMenuItems(row),
                 {
                   id: 'archive',
                   label: live
@@ -1328,6 +1446,20 @@ export function WorkspaceSidebar() {
                 {sessionsCollapsed ? t('lb.unfoldSessions') : t('lb.foldSessions')}
               </span>
             </button>
+            {trackAvail === 'ok' || (trackAvail === 'offline' && tracks.list.length > 0) ? (
+              <Tip label={trackGroupMode === 'track' ? t('lb.track.flat') : t('lb.track.groupBy')}>
+                <button
+                  type="button"
+                  className={`lb-icon${trackGroupMode === 'track' ? ' is-active' : ''}`}
+                  aria-label={trackGroupMode === 'track' ? t('lb.track.flat') : t('lb.track.groupBy')}
+                  aria-pressed={trackGroupMode === 'track'}
+                  disabled={blocked}
+                  onClick={() => setTrackGroup(trackGroupMode === 'track' ? 'flat' : 'track')}
+                >
+                  <Layers size={13} />
+                </button>
+              </Tip>
+            ) : null}
             <Tip label={t('lb.starredOnly')}>
               <button
                 type="button"
@@ -1402,6 +1534,12 @@ export function WorkspaceSidebar() {
                   <X size={12} />
                 </button>
               ) : null}
+            </div>
+          ) : null}
+
+          {trackNote !== null ? (
+            <div className="lb-note" role="alert">
+              {trackNote}
             </div>
           ) : null}
 
@@ -1533,7 +1671,10 @@ export function WorkspaceSidebar() {
                                 : formatRelative(hit.modifiedAt * 1000)}
                             </span>
                           </span>
-                          <span className="lb-session-meta lb-session-snippet">{hit.snippet}</span>
+                          <span className="lb-session-meta lb-session-snippet">
+                            {hit.snippet}
+                            <TrackTag title={trackTitleOf(savedTrackId(hit.sessionId))} />
+                          </span>
                         </button>
                       </div>
                     ))}
@@ -1558,7 +1699,7 @@ export function WorkspaceSidebar() {
                       type="button"
                       className="lbes-action"
                       disabled={blockedByBoard}
-                      onClick={() => void openSession(null)}
+                      onClick={() => void useApp.getState().newSession()}
                     >
                       <Plus size={12} />
                       {t('lb.newSession')}
@@ -1576,7 +1717,7 @@ export function WorkspaceSidebar() {
                 </div>
               ) : (
                 <div className="lb-rows">
-                  {visibleSessions.map((item) => {
+                  {renderGrouped((item) => {
                     const isCurrent = item.id === currentSessionId;
                     const armed = armedDelete === item.id;
                     const editing = renamingId === item.id;
@@ -1687,6 +1828,7 @@ export function WorkspaceSidebar() {
                             {' · '}
                             {t('panel.resume.steps', { n: item.steps })}
                             {item.todos ? ` · ${item.todos}` : ''}
+                            {!grouped ? <TrackTag title={trackTitleOf(item.trackId)} /> : null}
                             {refineIds.has(item.id) ? (
                               <span className="lb-session-learning lb-session-refine" title={t('lb.sessionRefineHint')}>
                                 {t('lb.sessionRefine')}

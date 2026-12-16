@@ -1,0 +1,223 @@
+package protocol
+
+import (
+	"strings"
+	"testing"
+)
+
+// trackStub is a runtime with the Track capability.
+type trackStub struct {
+	stubRuntime
+
+	lists   []string
+	actions [][3]string
+	binds   []string
+	unbinds int
+}
+
+func (s *trackStub) TrackList(id string) map[string]any {
+	s.lists = append(s.lists, id)
+	return map[string]any{"tracks": []any{}, "detail": nil, "changed": nil, "error": nil}
+}
+
+func (s *trackStub) TrackAction(action, id, title string) map[string]any {
+	s.actions = append(s.actions, [3]string{action, id, title})
+	return map[string]any{"tracks": []any{}, "detail": nil,
+		"changed": map[string]any{"track_id": id, "action": action}, "error": nil}
+}
+
+func (s *trackStub) TrackBind(id string, unbind bool) map[string]any {
+	if unbind {
+		s.unbinds++
+		return map[string]any{"tracks": []any{}, "detail": nil, "changed": nil, "error": nil, "bound": nil}
+	}
+	s.binds = append(s.binds, id)
+	return map[string]any{"tracks": []any{}, "detail": nil, "changed": nil, "error": nil,
+		"bound": map[string]any{"id": id, "title": "t", "status": "active"}}
+}
+
+func assertNotice(t *testing.T, message map[string]any, code string) {
+	t.Helper()
+	if TypeOf(message) != OutNotice {
+		t.Fatalf("got %v, want a notice", message)
+	}
+	if level, _ := String(message, "level"); level != "warn" {
+		t.Errorf("level = %q", level)
+	}
+	if got, _ := String(message, "code"); got != code {
+		t.Errorf("code = %q, want %q", got, code)
+	}
+}
+
+// An absent key is not an unbind: guessing that would silently strip a session of
+// its topic context.
+func TestTrackBindWithoutTheKeyIsRefused(t *testing.T) {
+	runtime := &trackStub{}
+	message := onlyMessage(t, driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackBind}))
+	assertNotice(t, message, "track")
+	if len(runtime.binds) != 0 || runtime.unbinds != 0 {
+		t.Errorf("the runtime was called for a malformed bind: %v / %d", runtime.binds, runtime.unbinds)
+	}
+}
+
+func TestTrackBindRefusesNonStringAndEmptyIDs(t *testing.T) {
+	for name, value := range map[string]any{"number": 7, "object": map[string]any{}, "empty": ""} {
+		runtime := &trackStub{}
+		message := onlyMessage(t, driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackBind, "track": value}))
+		assertNotice(t, message, "track")
+		if len(runtime.binds) != 0 || runtime.unbinds != 0 {
+			t.Errorf("%s: the runtime was called", name)
+		}
+	}
+}
+
+func TestTrackBindAnswersWithUITrackAndBound(t *testing.T) {
+	runtime := &trackStub{}
+	message := onlyMessage(t, driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackBind, "track": "tr-aaaa-bbbbbb"}))
+	if TypeOf(message) != OutUI {
+		t.Fatalf("got %v", message)
+	}
+	if kind, _ := String(message, "kind"); kind != UITrack {
+		t.Errorf("kind = %q", kind)
+	}
+	if bound, _ := message["bound"].(map[string]any); bound["id"] != "tr-aaaa-bbbbbb" {
+		t.Errorf("bound = %v", message["bound"])
+	}
+	if len(runtime.binds) != 1 {
+		t.Errorf("binds = %v", runtime.binds)
+	}
+}
+
+func TestTrackBindNullUnbindsAndTheBoundKeyIsPresent(t *testing.T) {
+	runtime := &trackStub{}
+	message := onlyMessage(t, driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackBind, "track": nil}))
+	if runtime.unbinds != 1 {
+		t.Fatalf("unbinds = %d", runtime.unbinds)
+	}
+	if value, present := message["bound"]; !present || value != nil {
+		t.Errorf("bound = %v (present %v); an unbind answers with an explicit null", value, present)
+	}
+}
+
+func TestTrackActionPassesItsArgumentsAndNeedsAnAction(t *testing.T) {
+	runtime := &trackStub{}
+	message := onlyMessage(t, driveServer(t, runtime, map[string]any{
+		"v": VERSION, "t": InTrackAction, "action": "rename", "track_id": "tr-aaaa-bbbbbb", "title": "新名字",
+	}))
+	if kind, _ := String(message, "kind"); kind != UITrack {
+		t.Fatalf("got %v", message)
+	}
+	if len(runtime.actions) != 1 || runtime.actions[0] != [3]string{"rename", "tr-aaaa-bbbbbb", "新名字"} {
+		t.Errorf("actions = %v", runtime.actions)
+	}
+
+	runtime = &trackStub{}
+	assertNotice(t, onlyMessage(t, driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackAction})), "track")
+	assertNotice(t, onlyMessage(t, driveServer(t, runtime, map[string]any{
+		"v": VERSION, "t": InTrackAction, "action": "create", "title": 5,
+	})), "track")
+	if len(runtime.actions) != 0 {
+		t.Errorf("the runtime was called for a malformed action: %v", runtime.actions)
+	}
+}
+
+func TestTrackListPassesAnOptionalID(t *testing.T) {
+	runtime := &trackStub{}
+	driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackList})
+	driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackList, "track_id": "tr-aaaa-bbbbbb"})
+	driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackList, "track_id": nil})
+	if len(runtime.lists) != 3 || runtime.lists[0] != "" || runtime.lists[1] != "tr-aaaa-bbbbbb" || runtime.lists[2] != "" {
+		t.Errorf("lists = %q", runtime.lists)
+	}
+}
+
+func TestTrackMessagesToARuntimeWithoutTracksAreAnswered(t *testing.T) {
+	for _, kind := range []string{InTrackList, InTrackAction, InTrackBind} {
+		message := onlyMessage(t, driveServer(t, &stubRuntime{}, map[string]any{
+			"v": VERSION, "t": kind, "action": "create", "track": nil,
+		}))
+		assertNotice(t, message, "track")
+	}
+}
+
+func TestTrackMessagesNeedASession(t *testing.T) {
+	output := &safeBuffer{}
+	server := NewServer(OpenStreams(strings.NewReader(""), output), Bootstrap{})
+	server.Dispatch(map[string]any{"v": VERSION, "t": InTrackList})
+	assertNotice(t, onlyMessage(t, output.String()), "track")
+}
+
+func TestRequiredKeysForTheTrackMessages(t *testing.T) {
+	if keys := RequiredKeys[InTrackBind]; len(keys) != 3 || keys[2] != "track" {
+		t.Errorf("track_bind requires %v", keys)
+	}
+	if PROTOCOL != 24 {
+		t.Errorf("PROTOCOL = %d; Tracks are protocol 24", PROTOCOL)
+	}
+}
+
+// The schema is the authority on the wire shape: what this layer and the runtime
+// emit for Tracks has to satisfy it, and so do the inbound messages.
+func TestTheTrackMessagesSatisfyTheirSchemas(t *testing.T) {
+	inbound := loadSchema(t, "inbound.schema.json")
+	for _, message := range []map[string]any{
+		{"v": VERSION, "t": InTrackList},
+		{"v": VERSION, "t": InTrackList, "track_id": "tr-aaaa-bbbbbb"},
+		{"v": VERSION, "t": InTrackAction, "action": "create", "title": "t"},
+		{"v": VERSION, "t": InTrackAction, "action": "archive", "track_id": "tr-aaaa-bbbbbb"},
+		{"v": VERSION, "t": InTrackBind, "track": "tr-aaaa-bbbbbb"},
+		{"v": VERSION, "t": InTrackBind, "track": nil},
+	} {
+		kind, _ := String(message, "t")
+		spec, ok := inbound[kind]
+		if !ok {
+			t.Fatalf("the inbound schema does not declare %s", kind)
+		}
+		checkMessage(t, spec, message)
+	}
+	for _, kind := range []string{InTrackList, InTrackAction, InTrackBind} {
+		for _, key := range RequiredKeys[kind] {
+			found := false
+			for _, declared := range inbound[kind].Required {
+				found = found || declared == key
+			}
+			if !found {
+				t.Errorf("RequiredKeys[%s] names %q but the schema does not require it", kind, key)
+			}
+		}
+	}
+
+	outbound := loadSchema(t, "outbound.schema.json")
+	summary := map[string]any{
+		"id": "tr-aaaa-bbbbbb", "title": "t", "status": "active",
+		"created_at_ms": int64(1), "updated_at_ms": int64(2), "archived_at_ms": int64(0),
+		"context_file_count": 1, "context_bytes": int64(5), "resource_file_count": 0, "resource_bytes": int64(0),
+		"broken": "",
+	}
+	live := map[string]any{
+		"v": VERSION, "t": OutUI, "kind": UITrack,
+		"tracks": []any{summary}, "detail": nil, "changed": map[string]any{"track_id": "tr-aaaa-bbbbbb", "action": "create"},
+		"bound": nil, "error": nil,
+	}
+	checkMessage(t, outbound["ui"], live)
+	live["error"] = map[string]any{"code": "bad_state", "message": "x"}
+	live["detail"] = map[string]any{"id": "tr-aaaa-bbbbbb", "root": ".tudouni/tracks/tr-aaaa-bbbbbb"}
+	checkMessage(t, outbound["ui"], live)
+
+	init := map[string]any{"v": VERSION, "t": OutInit, "protocol": PROTOCOL}
+	for key, value := range sampleInitFields() {
+		init[key] = value
+	}
+	checkMessage(t, outbound["init"], init)
+	init["track"] = map[string]any{"id": "tr-aaaa-bbbbbb", "title": "t", "status": "missing"}
+	checkMessage(t, outbound["init"], init)
+	if _, ok := outbound["init"].Fields["track"]; !ok {
+		t.Error("the schema does not declare init.track")
+	}
+
+	sessions := map[string]any{"v": VERSION, "t": OutSessions, "items": []any{
+		map[string]any{"session_id": "s", "track_id": "tr-aaaa-bbbbbb"},
+		map[string]any{"session_id": "s2", "track_id": nil},
+	}}
+	checkMessage(t, outbound["sessions"], sessions)
+}

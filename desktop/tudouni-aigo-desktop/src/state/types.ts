@@ -9,7 +9,7 @@
  */
 import { type CodeIntelSnapshot, type HooksSnapshot, type MemoryConfig, type MemorySnapshot, type ModelAlias, type PermissionRequestMsg, type PermissionScope, type ProbeEffortSnapshot, type QuestionRequestMsg, type SkillCatalogRow, type SshRow, type TicketBindAttachment, type UiContextMsg } from '@/protocol/types';
 import { type CallUsage, type Entry, type NoteEntry } from '@/state/entries';
-import { type VmCompaction, type VmContext, type VmInitTool, type VmMcp, type VmModel, type VmSessionListItem, type VmSkill, type VmState, type VmStatus, type VmTool } from '@/runtime/adapt';
+import { type SessionTrack, type VmCompaction, type VmContext, type VmInitTool, type VmMcp, type VmModel, type VmSessionListItem, type VmSkill, type VmState, type VmStatus, type VmTool } from '@/runtime/adapt';
 import { type Annotation, type AttachedFile, type LongPaste, type PastedImage, type PendingFile, type PendingImage } from '@/runtime/paste';
 import { type InstallStage, type RemoteConfigStatus } from '@/runtime/tauri';
 
@@ -97,7 +97,7 @@ export type PanelKind =
 
 /* `ssh` sits with the workspace-capability blocks (jobs, mcp): it is about
  * things running in the workspace, not about this turn's conversation. */
-export type SidebarBlockKey = 'goal' | 'files' | 'tasks' | 'skills' | 'jobs' | 'mcp' | 'ssh';
+export type SidebarBlockKey = 'goal' | 'files' | 'tasks' | 'skills' | 'jobs' | 'mcp' | 'ssh' | 'track';
 
 /**
  * Quiet mode for the transcript.
@@ -110,7 +110,7 @@ export type SidebarBlockKey = 'goal' | 'files' | 'tasks' | 'skills' | 'jobs' | '
  */
 export type QuietMode = 'off' | 'normal' | 'simple';
 
-export const SIDEBAR_BLOCKS: SidebarBlockKey[] = ['goal', 'files', 'tasks', 'jobs', 'skills', 'mcp', 'ssh'];
+export const SIDEBAR_BLOCKS: SidebarBlockKey[] = ['goal', 'files', 'tasks', 'jobs', 'skills', 'mcp', 'ssh', 'track'];
 
 /**
  * One `ask_user` call, accumulated from its `question_request`s.
@@ -578,6 +578,13 @@ export interface SessionRuntime {
    * later by this window are not echoed back here.
    */
   ticketBinding: { id: string; title: string; brief: string } | null;
+  /**
+   * The Track this session belongs to (protocol 24): from `init.track`, then
+   * updated by the answer to `track_bind`. `null` when it has none, before
+   * `init`, or on a runtime that predates Track. `status` is as of that answer;
+   * the workspace's Track list (`slices/tracks.ts`) is the fresher source for it.
+   */
+  track: SessionTrack | null;
   /**
    * What this child was **last bound with**, as this window knows it: the
    * title, the brief and the attachment list the runtime holds (`ticketBind.ts`).

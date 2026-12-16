@@ -25,6 +25,8 @@ import type { TaskWorkspaceRef } from '@/task/tasks';
 import type { DockMode, DockPane, DockPick, GitSelection, WorkspaceUiState } from './workspaceDock/uiState';
 import type { DockShortcut } from './workspaceDock/shortcuts';
 import type { DockContext, DockWindowRect } from './workspaceDock/windowRole';
+import type { TrackDialogState, TrackResult, WorkspaceTracks } from './tracksState';
+import type { TrackActionKind } from '@/protocol/types';
 
 /** What one inbox drain did, for the sentence the board shows afterwards. */
 export interface InboxScanResult {
@@ -64,7 +66,7 @@ export interface TicketDraft {
 }
 
 /** The boards that can occupy the conversation column. See `AppStore.board`. */
-export type BoardKind = 'sessions' | 'tickets';
+export type BoardKind = 'sessions' | 'tickets' | 'track' | 'tracks';
 
 export interface AppStore {
   /* ---------------- the runtime link ---------------- */
@@ -271,6 +273,26 @@ export interface AppStore {
    * `board === 'sessions'`.
    */
   board: BoardKind | null;
+  /**
+   * The Tracks of every workspace this window has heard about, keyed like the saved
+   * session lists (savedSessionsKey). A **workspace** fact: whichever session's
+   * connection carried the answer, it is filed under the place it is about.
+   */
+  tracks: Record<string, WorkspaceTracks>;
+  /** The Track the Track view (oard === 'track') is showing, and the file to
+   *  select in it. Not persisted: it is where the person is looking. */
+  trackOpen: { id: string; file: string | null } | null;
+  /** The Track dialog on screen, if any. */
+  trackDialog: TrackDialogState | null;
+  /** The sentence the last failed Track act ended with, for the rail and the Track
+   *  view to show; cleared by the next success. Not persisted. */
+  trackProblem: string | null;
+  /** The rail's grouping: by Track, or the plain list. Persisted. */
+  trackGroup: 'track' | 'flat';
+  /** Folded groups in the rail. Persisted. See isGroupFolded. */
+  trackFolds: Record<string, boolean>;
+  /** Per workspace, the Track last chosen on purpose. Persisted. */
+  trackLast: Record<string, string>;
   /**
    * The usage panel's snapshot, and the refusal the last request ended with.
    *
@@ -849,7 +871,7 @@ export interface AppStore {
    * `connectRemoteWorkspace` with `forceNew` instead. An explicit `workspace`
    * argument still wins, because it is a local directory the caller named.
    */
-  openSession(sessionId: string | null, workspace?: string): Promise<void>;
+  openSession(sessionId: string | null, workspace?: string, options?: { track?: string }): Promise<void>;
 
   /** Send one message to the active session. */
   send(msg: FrontendMsg): void;
@@ -1307,6 +1329,26 @@ export interface AppStore {
   setBoard(next: BoardKind | null): void;
   /** Open `kind` if it is not the board on screen, otherwise close it. */
   toggleBoard(kind: BoardKind): void;
+  /** Ask the workspace on screen for its Tracks (and one Track's detail). A no-op,
+   *  with the reason on the surface, when no live session can carry it. */
+  requestTracks(detailId?: string): void;
+  /** One Track lifecycle verb. Never optimistic: resolves with what the runtime
+   *  answered. */
+  trackAction(action: TrackActionKind, args?: { trackId?: string; title?: string }): Promise<TrackResult>;
+  /** Move one **live** session into a Track (or out, with `null`). */
+  bindSessionTrack(key: string, trackId: string | null): Promise<TrackResult>;
+  /** Move a saved or live session by its id; a saved one is opened first. */
+  moveSessionToTrack(sessionId: string, trackId: string | null): Promise<TrackResult>;
+  /** Open the Track view on one Track. */
+  openTrack(id: string, file?: string | null): void;
+  setTrackDialog(dialog: TrackDialogState | null): void;
+  setTrackGroup(mode: 'track' | 'flat'): void;
+  /** Fold or unfold one rail group (a Track id, or `none` / `archived`).
+   *  `defaultFolded` is what an unset group is: archived ones start folded. */
+  toggleTrackFold(key: string, defaultFolded?: boolean): void;
+  /** A new session. `track` undefined = the default rule (track.md 6.3); `null` =
+   *  no Track; an id = that Track, and it becomes the workspace's last choice. */
+  newSession(track?: string | null): Promise<void>;
   /** Raise or dismiss the minimize-or-close prompt. Raised by `useWindowClose`. */
   setClosePrompt(open: boolean): void;
   /**
@@ -1743,7 +1785,7 @@ export interface AppStore {
    */
   connectRemoteWorkspace(
     remoteWorkspaceId: string,
-    options?: { forceNew?: boolean; sessionId?: string; retried?: boolean },
+    options?: { forceNew?: boolean; sessionId?: string; retried?: boolean; track?: string },
   ): Promise<void>;
   /**
    * Installs or upgrades the Runtime on a remote workspace's host (§8 of
