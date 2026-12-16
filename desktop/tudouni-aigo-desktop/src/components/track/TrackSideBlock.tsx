@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { activeRuntime, useApp } from '@/state/store';
 import { selectTrackAvail, selectWorkspaceTracks } from '@/state/selectors/tracks';
 import { effectiveSessionTrack } from '@/state/trackLanding';
@@ -9,10 +10,15 @@ import { trackStatusKey, TrackStatusDot } from './parts';
 
 /** What the right rail's Track block needs to decide whether it exists. */
 export function useSessionTrack() {
-  return useApp((s) => {
-    const rt = activeRuntime(s);
-    return rt === null ? null : effectiveSessionTrack(rt.track, selectWorkspaceTracks(s));
-  });
+  // `effectiveSessionTrack` allocates whenever the list knows the Track, so the
+  // subscription compares shallowly; by identity it would re-render for ever
+  // (React #185) as soon as the session joins a listed Track.
+  return useApp(
+    useShallow((s) => {
+      const rt = activeRuntime(s);
+      return rt === null ? null : effectiveSessionTrack(rt.track, selectWorkspaceTracks(s));
+    }),
+  );
 }
 
 /**

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown, Layers, Plus } from 'lucide-react';
 import type { MenuItem } from '@/components/dock/ContextMenu';
 import { Tip } from '@/components/ui/kit';
@@ -22,10 +23,13 @@ export function SessionTrackTag() {
   const key = useApp((s) => s.activeKey);
   const avail = useApp(selectTrackAvail);
   const tracks = useApp(selectWorkspaceTracks);
-  const track = useApp((s) => {
-    const rt = activeRuntime(s);
-    return rt === null ? null : effectiveSessionTrack(rt.track, selectWorkspaceTracks(s));
-  });
+  // Shallow: `effectiveSessionTrack` allocates (see `useSessionTrack`).
+  const track = useApp(
+    useShallow((s) => {
+      const rt = activeRuntime(s);
+      return rt === null ? null : effectiveSessionTrack(rt.track, selectWorkspaceTracks(s));
+    }),
+  );
   const ready = useApp((s) => activeRuntime(s)?.ready ?? false);
   const menu = useAnchoredMenu(t('sb.track.change'));
   const [problem, setProblem] = useState<string | null>(null);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { TriangleAlert } from 'lucide-react';
 import { activeRuntime, useApp } from '@/state/store';
 import { selectWorkspaceTracks } from '@/state/selectors/tracks';
@@ -14,10 +15,13 @@ import { describeTrackFailure } from './useTracks';
 export function TrackArchivedBanner() {
   const t = useT();
   const key = useApp((s) => s.activeKey);
-  const track = useApp((s) => {
-    const rt = activeRuntime(s);
-    return rt === null ? null : effectiveSessionTrack(rt.track, selectWorkspaceTracks(s));
-  });
+  // Shallow: `effectiveSessionTrack` allocates (see `useSessionTrack`).
+  const track = useApp(
+    useShallow((s) => {
+      const rt = activeRuntime(s);
+      return rt === null ? null : effectiveSessionTrack(rt.track, selectWorkspaceTracks(s));
+    }),
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (key === null || track === null) return null;
