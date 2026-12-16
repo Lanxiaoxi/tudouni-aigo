@@ -143,8 +143,6 @@ export const zhPart6: Record<string, string> = {
   'lb.track.oldHint': 'Track 需要更新的运行时',
 
   /* ---------------- session bar, banner, right rail ---------------- */
-  'sb.track.add': 'Track',
-  'sb.track.addHint': '把这个会话放进一个 Track',
   'sb.track.open': '打开 Track「{name}」',
   'sb.track.change': '更换 Track',
   'sb.track.moveTo': '移到「{name}」',

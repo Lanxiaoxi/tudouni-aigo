@@ -148,6 +148,23 @@ export function useWorkbenchNav(): {
       },
     },
     {
+      key: 'tracks',
+      // The workspace group: Tracks live under `<workspace>/.tudouni/tracks`
+      // and are shared by every session of the workspace.
+      group: 'workspace',
+      label: t('track.board.title'),
+      hint: t('track.board.openHint'),
+      icon: <Layers size={14} />,
+      // `blocked` alone, like Tasks: the board is readable with no session (it
+      // then says it is read-only); creating is gated inside it.
+      disabled: blocked,
+      active: board === 'tracks',
+      run: () => {
+        toggleBoard('tracks');
+        useApp.getState().requestTracks();
+      },
+    },
+    {
       key: 'learn',
       group: 'workspace',
       label: t('lb.learn'),
@@ -239,21 +256,6 @@ export function useWorkbenchNav(): {
       // needs_you + review: the two states that are waiting on the person.
       badge: ticketAttention > 0 ? { value: ticketAttention, tone: 'attention' } : undefined,
       run: () => toggleBoard('tickets'),
-    },
-    {
-      key: 'tracks',
-      group: 'settings',
-      label: t('track.board.title'),
-      hint: t('track.board.openHint'),
-      icon: <Layers size={14} />,
-      // `blocked` alone, like Tasks: the board is readable with no session (it
-      // then says it is read-only); creating is gated inside it.
-      disabled: blocked,
-      active: board === 'tracks',
-      run: () => {
-        toggleBoard('tracks');
-        useApp.getState().requestTracks();
-      },
     },
     {
       key: 'usage',

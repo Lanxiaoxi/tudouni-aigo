@@ -151,8 +151,6 @@ export const enTrack = {
   'lb.track.oldHint': 'Tracks need a newer runtime',
 
   /* ---------------- session bar, banner, right rail ---------------- */
-  'sb.track.add': 'Track',
-  'sb.track.addHint': 'Put this session in a Track',
   'sb.track.open': 'Open Track “{name}”',
   'sb.track.change': 'Change Track',
   'sb.track.moveTo': 'Move to “{name}”',

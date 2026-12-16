@@ -202,6 +202,24 @@
   overflow: auto;
 }
 
+/* `.trk-body` is a row (main + side), so a lone empty state or no-match line
+   would shrink to its text and sit flush left; let it take the whole row so
+   the centred copy is centred on the board, not on itself. */
+.trk-body > .list-empty,
+.trk-body > .trk-pad {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.trk-body > .list-empty {
+  padding-top: 72px;
+}
+
+.trk-body > .trk-pad {
+  text-align: center;
+  padding-top: 72px;
+}
+
 .trk-main {
   display: flex;
   flex-direction: column;
@@ -600,8 +618,7 @@
 
 /* ---------------- the session bar's tag ---------------- */
 
-.sb-track,
-.sb-track-add {
+.sb-track {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -653,25 +670,6 @@
 .sb-track-caret {
   padding: 0 4px;
   border-left: 1px solid var(--border-subtle);
-}
-
-/* The "+ Track" door is deliberately quiet: most sessions have no Track. */
-.sb-track-add {
-  gap: 4px;
-  padding: 0 var(--space-2);
-  border-style: dashed;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-
-.sb-track-add:hover:not(:disabled) {
-  color: var(--fg);
-  background: var(--lb-hover);
-}
-
-.sb-track-add:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* ---------------- the right rail's block ---------------- */

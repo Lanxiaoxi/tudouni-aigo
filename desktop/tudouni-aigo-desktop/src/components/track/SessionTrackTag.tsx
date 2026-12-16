@@ -12,8 +12,9 @@ import { TrackStatusDot } from './parts';
 
 /**
  * The session bar's Track tag. Press the name to open the Track view; the caret
- * moves the session to another Track or out. A session in no Track gets a quiet
- * "+ Track" instead. Hidden on a runtime that predates Track: a control whose
+ * moves the session to another Track or out. A session in no Track shows
+ * nothing: the bar is crowded, and joining a Track is done from the Tracks
+ * board or the rail. Hidden on a runtime that predates Track: a control whose
  * message would be dropped silently is worse than none.
  */
 export function SessionTrackTag() {
@@ -28,8 +29,7 @@ export function SessionTrackTag() {
   const ready = useApp((s) => activeRuntime(s)?.ready ?? false);
   const menu = useAnchoredMenu(t('sb.track.change'));
   const [problem, setProblem] = useState<string | null>(null);
-  if (key === null || !ready || avail === 'old') return null;
-  if (avail !== 'ok' && track === null) return null;
+  if (key === null || !ready || avail === 'old' || track === null) return null;
 
   const move = (id: string | null) => {
     setProblem(null);
@@ -59,26 +59,6 @@ export function SessionTrackTag() {
       items.push({ id: 'out', label: t('sb.track.moveOut'), title: t('sb.track.moveHint'), onSelect: () => move(null) });
     }
     menu.open(anchor, items);
-  }
-
-  if (track === null) {
-    return (
-      <>
-        <Tip label={t('sb.track.addHint')}>
-          <button
-            type="button"
-            className="sb-track-add"
-            aria-haspopup="menu"
-            disabled={avail !== 'ok'}
-            onClick={(e) => openMenu(e.currentTarget)}
-          >
-            <Plus size={11} aria-hidden />
-            {t('sb.track.add')}
-          </button>
-        </Tip>
-        {menu.node}
-      </>
-    );
   }
 
   const missing = track.status === 'missing';
