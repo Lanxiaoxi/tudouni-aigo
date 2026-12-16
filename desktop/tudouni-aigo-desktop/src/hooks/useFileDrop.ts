@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { activeRuntime, useApp } from '@/state/store';
-import { appendPaths, partitionDrop } from '@/runtime/dragdrop';
+import { partitionDrop } from '@/runtime/dragdrop';
 import { isHosted } from '@/runtime/tauri';
 import { clearExplorerHover, explorerDropAt } from '@/components/dock/explorer/explorerDrop';
 
@@ -128,7 +128,14 @@ export function useFileDrop(): void {
           const { inserted, outside, unknownWorkspace } = partitionDrop(paths, workspace);
 
           if (inserted.length > 0) {
-            s.setDraft(appendPaths(rt?.draft ?? '', inserted));
+            // Through `attachFiles`, the same act the plus menu's "choose a
+            // file" performs: each path becomes a token in the draft and a chip
+            // in the input, restored to the path only when the sentence is
+            // sent. Writing the raw path into the draft (the old `appendPaths`)
+            // left a bare string where every other attachment is a chip. The
+            // local branch is synchronous, so the notice below lands after it.
+            // No caret: the drop event has no access to it, so the paths append.
+            void s.attachFiles(inserted);
           }
           if (outside.length > 0) {
             // A heads-up, not a refusal: the path is in the sentence, but the
