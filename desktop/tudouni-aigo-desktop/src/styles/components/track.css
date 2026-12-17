@@ -1,9 +1,9 @@
 /* ============================================================
    Track (docs/design/track.md, section 10)
 
-   Four surfaces share this file: the left rail's groups (`lb-trk-*`,
-   `lb-new-split`), the session bar's tag (`sb-track*`), the Track view and the
-   Tracks board (`trk-*`), and the right rail's block (`trk-side-*`). Every colour
+   Three surfaces share this file: the left rail's groups (`lb-trk-*`,
+   `lb-new-split`), the Track view and the Tracks board (`trk-*`), and the
+   right rail's block (`trk-side-*`). Every colour
    is a token and every font size goes through the text scale; the status mark
    changes **shape** as well as colour (filled, ringed, hollow), so it never
    carries a state by hue alone.
@@ -707,62 +707,6 @@
   margin-top: 2px;
   font-size: var(--text-caption);
   color: var(--destructive-text);
-}
-
-/* ---------------- the session bar's tag ---------------- */
-
-.sb-track {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-compact);
-  color: var(--fg-secondary);
-}
-
-.sb-track.is-paused {
-  border-color: var(--warning-border-soft);
-}
-
-.sb-track.is-archived,
-.sb-track.is-missing {
-  color: var(--fg-muted);
-  border-style: dashed;
-}
-
-.sb-track-name,
-.sb-track-caret {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 100%;
-  padding: 0 var(--space-2);
-  color: inherit;
-  cursor: pointer;
-}
-
-.sb-track-name:hover,
-.sb-track-caret:hover {
-  background: var(--lb-hover);
-  color: var(--fg);
-}
-
-.sb-track-name:disabled {
-  cursor: default;
-}
-
-.sb-track-text {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sb-track-caret {
-  padding: 0 4px;
-  border-left: 1px solid var(--border-subtle);
 }
 
 /* ---------------- the right rail's block ---------------- */

@@ -1,8 +1,8 @@
 /**
  * Track copy (English). Spread into `en` in `index.ts`; the Chinese side is
  * `zh-part-6.ts`. Prefixes: `track.*` for the Track view, the Tracks board and
- * the dialogs, `lb.track.*` for the left rail, `sb.track.*` for the session bar,
- * the banner and the right rail's block.
+ * the dialogs, `lb.track.*` for the left rail, `sb.track.*` for the banner
+ * and the right rail's block.
  */
 export const enTrack = {
   /* ---------------- shared ---------------- */
@@ -162,13 +162,8 @@ export const enTrack = {
   'lb.track.archivedGroup': 'Archived ({n})',
   'lb.track.oldHint': 'Tracks need a newer runtime',
 
-  /* ---------------- session bar, banner, right rail ---------------- */
-  'sb.track.open': 'Open Track “{name}”',
-  'sb.track.change': 'Change Track',
-  'sb.track.moveTo': 'Move to “{name}”',
+  /* ---------------- banner, right rail ---------------- */
   'sb.track.moveOut': 'Move out of the Track',
-  'sb.track.newTrack': 'New Track…',
-  'sb.track.moveHint': 'What has been said stays as it is; only later turns use the new Track.',
   'sb.track.archivedBanner':
     'The Track “{name}” this session belongs to is archived. It no longer injects its context.',
   'sb.track.missingBanner': 'The Track this session belonged to has been deleted.',

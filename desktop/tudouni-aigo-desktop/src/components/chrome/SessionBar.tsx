@@ -2,7 +2,6 @@ import { Layers, LayoutGrid, Ticket as TicketIcon, PanelLeft, PanelLeftClose, Pa
 import { railBlocked, selectBoardAvailable, useApp, useSessionField } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import { Fact, Tip } from '@/components/ui/kit';
-import { SessionTrackTag } from '@/components/track/SessionTrackTag';
 
 /**
  * §1·2 Session bar: session id, resumed or new, model, thinking, effort and
@@ -183,9 +182,7 @@ export function SessionBar({ canFind }: { canFind: boolean }) {
    * every session, and says itself when it is read-only.
    *
    * `sb-tracks` gives this glyph a full turn instead of the grid's quarter:
-   * `Layers` is a stack, and 90° would stand it on its side. Plural on purpose: `.sb-track`
-   * is the Track tag's class (bordered, see track.css), and sharing it drew
-   * that border around this square.
+   * `Layers` is a stack, and 90° would stand it on its side.
    */
   const trackButton = (
     <Tip label={t('track.board.openHint')}>
@@ -338,7 +335,6 @@ export function SessionBar({ canFind }: { canFind: boolean }) {
       {trackButton}
       {ticketButton}
       {facts}
-      <SessionTrackTag />
       {findButton}
       {rightToggle}
     </div>

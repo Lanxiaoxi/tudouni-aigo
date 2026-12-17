@@ -154,13 +154,8 @@ export const zhPart6: Record<string, string> = {
   'lb.track.archivedGroup': '已归档（{n}）',
   'lb.track.oldHint': 'Track 需要更新的运行时',
 
-  /* ---------------- session bar, banner, right rail ---------------- */
-  'sb.track.open': '打开 Track「{name}」',
-  'sb.track.change': '更换 Track',
-  'sb.track.moveTo': '移到「{name}」',
+  /* ---------------- banner, right rail ---------------- */
   'sb.track.moveOut': '移出 Track',
-  'sb.track.newTrack': '新建 Track…',
-  'sb.track.moveHint': '已经说过的话不会改写，只有之后的轮次使用新的 Track。',
   'sb.track.archivedBanner': '这个会话所属的 Track「{name}」已归档，不再注入它的上下文。',
   'sb.track.missingBanner': '这个会话所属的 Track 已被删除。',
   'sb.track.brokenBanner': '这个会话所属的 Track 无法读取（track.json 已损坏），修复之前不会注入它的上下文。',
