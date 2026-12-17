@@ -222,7 +222,7 @@ export function QuestionModal() {
                   <MessageCircleQuestion size={15} />
                 </span>
 
-                <div className="grow">
+                <div className="grow q-head-text">
                   <DialogPrimitive.Title className="dialog-title">
                     {t('q.title')}
                     {questions.length > 1 ? (
@@ -235,64 +235,60 @@ export function QuestionModal() {
                   <DialogPrimitive.Description className="dialog-desc">
                     {t('q.subtitle')}
                   </DialogPrimitive.Description>
+                  {/* Which conversation asked, and whether another request is
+                      queued behind this one. Both are stated rather than
+                      implied: the answer goes back to the session that asked,
+                      so a reader who cannot tell which one that is cannot
+                      answer safely. It sits in the title's text column so it
+                      shares the title's left edge instead of starting at a
+                      third x position of its own. */}
+                  {origin || queued > 0 ? (
+                    <div className="q-origin">
+                      {origin ? (
+                        <span className="q-origin-text">
+                          {t('modal.from')} <span className="mono">{origin}</span>
+                        </span>
+                      ) : null}
+                      {queued > 0 ? (
+                        <Badge tone="neutral" dot={false}>
+                          {t('modal.queued', { n: queued })}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
 
-                {/* The header is a label of at most 12 characters; an empty
-                    string means there is none. */}
-                {question.header ? (
-                  <Badge tone="neutral" dot={false}>
-                    {question.header}
-                  </Badge>
-                ) : null}
-                <Badge tone={question.multi_select ? 'info' : 'neutral'} dot={false}>
-                  {question.multi_select ? t('q.multi') : t('q.single')}
-                </Badge>
-
-                {/* The minimize control lives in the head's far right — the
-                    corner a window's minimize button sits in — rather than
-                    among the foot's answer actions: hiding the panel is about
-                    the panel, not about the answer, so it does not belong
-                    beside Skip all and Submit. */}
-                <Tip label={t('q.minimizeHint')} side="bottom">
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    style={{ flex: 'none', width: 26, height: 26, padding: 0 }}
-                    onClick={() => minimize()}
-                    aria-label={t('q.minimize')}
-                  >
-                    <Minus size={14} />
-                  </button>
-                </Tip>
-              </div>
-
-              {/* Which conversation asked, and whether another request is
-                  queued behind this one. Both are stated rather than implied:
-                  the answer goes back to the session that asked, so a reader
-                  who cannot tell which one that is cannot answer safely — and
-                  the queue is still invisible after this prompt is answered. */}
-              {origin || queued > 0 ? (
-                <div
-                  className="row"
-                  style={{
-                    gap: 'var(--space-2)',
-                    flexWrap: 'wrap',
-                    padding: '0 var(--space-4)',
-                    marginTop: 'calc(-1 * var(--space-2))',
-                  }}
-                >
-                  {origin ? (
-                    <span className="caption muted">
-                      {t('modal.from')} <span className="mono">{origin}</span>
-                    </span>
-                  ) : null}
-                  {queued > 0 ? (
+                {/* Badges and the minimize share one row centred on the
+                    title's line, so they read as the title's annotations
+                    rather than floating at the head's top edge. */}
+                <div className="q-head-aside">
+                  {/* The header is a label of at most 12 characters; an empty
+                      string means there is none. */}
+                  {question.header ? (
                     <Badge tone="neutral" dot={false}>
-                      {t('modal.queued', { n: queued })}
+                      {question.header}
                     </Badge>
                   ) : null}
+                  <Badge tone={question.multi_select ? 'info' : 'neutral'} dot={false}>
+                    {question.multi_select ? t('q.multi') : t('q.single')}
+                  </Badge>
+
+                  {/* The minimize control lives in the head's far right — the
+                      corner a window's minimize button sits in — rather than
+                      among the foot's answer actions: hiding the panel is
+                      about the panel, not about the answer. */}
+                  <Tip label={t('q.minimizeHint')} side="bottom">
+                    <button
+                      type="button"
+                      className="btn btn-ghost q-minimize"
+                      onClick={() => minimize()}
+                      aria-label={t('q.minimize')}
+                    >
+                      <Minus size={14} />
+                    </button>
+                  </Tip>
                 </div>
-              ) : null}
+              </div>
 
               {/* The navigation strip: one stop per question of the batch. A
                   tick says answered; the plain number says nothing chosen yet
@@ -323,19 +319,19 @@ export function QuestionModal() {
               ) : null}
 
               <div className="dialog-body scroll-fade">
-                <p style={{ fontSize: 'var(--text-body)', marginBottom: 'var(--space-3)' }}>
-                  {question.question}
-                </p>
+                <p className="q-text">{question.question}</p>
 
                 {hasOptions ? (
-                  <>
+                  <section className="q-section">
                     <div className="etb-label">{t('q.options')}</div>
-                    {/* The same row as the model picker: a tick column, the
-                        label, nothing else. `tk-menu-item` is flex with
-                        `width: 100%`, so it draws as a list row here without
-                        any of the popover chrome. */}
-                    <div className="col" style={{ gap: 2, marginTop: 4 }}>
-                      {question.options.map((option) => {
+                    {/* Each option is a full-width card that spans the same
+                        column as the question and the free-text box, so all
+                        three share one left and one right edge. The number is
+                        the key that picks it (1–9); the radio/check mark on
+                        the right says what is chosen without shifting the
+                        label's x position. */}
+                    <div className="q-options">
+                      {question.options.map((option, i) => {
                         const checked = draft.selected.includes(option);
                         return (
                           <button
@@ -343,20 +339,21 @@ export function QuestionModal() {
                             type="button"
                             role="option"
                             aria-selected={checked}
-                            className={`tk-menu-item q-option${checked ? ' is-on' : ''}`}
+                            className={`q-option${checked ? ' is-on' : ''}${question.multi_select ? ' is-multi' : ''}`}
                             onClick={() => toggle(option)}
                           >
-                            {checked ? (
-                              <Check size={13} />
-                            ) : (
-                              <span className="tk-menu-gap" />
-                            )}
-                            <span className="tk-menu-item-label q-option-label">{option}</span>
+                            <span className="q-option-key" aria-hidden="true">
+                              {i < 9 ? i + 1 : '·'}
+                            </span>
+                            <span className="q-option-label">{option}</span>
+                            <span className="q-option-mark" aria-hidden="true">
+                              {checked ? <Check size={12} strokeWidth={3} /> : null}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
-                  </>
+                  </section>
                 ) : (
                   // An empty array means free-form — say so rather than drawing
                   // an empty list.
@@ -365,25 +362,15 @@ export function QuestionModal() {
 
                 {/* Free text is always available: with no options it is the only
                     way to answer, and with options it takes priority. */}
-                <div className="etb-label" style={{ marginTop: 'var(--space-4)' }}>
-                  {t('q.freeText')}
-                </div>
-                <textarea
-                  className="input"
-                  value={draft.text}
-                  onChange={(e) => patchDraft({ text: e.target.value })}
-                  placeholder={t('q.freeTextPlaceholder')}
-                  style={{
-                    display: 'block',
-                    width: '100%',
-                    height: 'auto',
-                    minHeight: 72,
-                    marginTop: 4,
-                    padding: 'var(--space-2) var(--space-3)',
-                    resize: 'vertical',
-                    lineHeight: 'var(--leading-body)',
-                  }}
-                />
+                <section className="q-section">
+                  <div className="etb-label">{t('q.freeText')}</div>
+                  <textarea
+                    className="input q-free"
+                    value={draft.text}
+                    onChange={(e) => patchDraft({ text: e.target.value })}
+                    placeholder={t('q.freeTextPlaceholder')}
+                  />
+                </section>
               </div>
 
               <div className="dialog-foot">

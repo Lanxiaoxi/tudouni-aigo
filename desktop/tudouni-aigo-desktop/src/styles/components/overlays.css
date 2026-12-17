@@ -402,22 +402,183 @@
   font-size: calc(10px * var(--text-scale));
 }
 
+/* ---- question modal: head ----
+ *
+ * The badges and the minimize are one cluster centred on the title's line
+ * (28px, the icon's height). Left loose in the head's flex-start row they sat
+ * at its top edge, a few pixels above the title they annotate. */
+.q-head-text {
+  min-width: 0;
+}
+
+.q-head-aside {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  height: 28px;
+}
+
+.q-minimize.btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin-left: 2px;
+  color: var(--fg-muted);
+}
+
+/* "from <session>" under the subtitle, in the same text column: it used to be
+   a row of its own with a 16px inset, a third left edge in a head whose title
+   and body already disagree with it. */
+.q-origin {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+  min-width: 0;
+}
+
+.q-origin-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- question modal: body ----
+ *
+ * One column, one rhythm: the question, OPTIONS, FREE TEXT — each a section
+ * whose label sits 6px above its content and 20px below the previous section.
+ * Options and the textarea are both full-width bordered surfaces so the body
+ * has a single left and right edge instead of an inset list beside a
+ * full-bleed box. */
+.dialog-body > .q-text {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.q-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 20px;
+}
+
+.q-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 /* A question's option is the thing being asked about, not a menu entry: an
-   elided "…只执行者真正收回或换掉" would hide the very words the person
-   chooses between. The row keeps `tk-menu-item`'s shape (tick column,
-   hover, is-on) but its label wraps to as many lines as it needs — the
-   dialog body scrolls, so there is no ceiling to yield to. */
+   elided label would hide the very words the person chooses between, so the
+   label wraps to as many lines as it needs (the body scrolls). Three columns:
+   the 1–9 key, the label, the mark — the label's x never moves when the row is
+   picked, which the old tick-in-front layout did not guarantee visually. */
 .q-option {
-  align-items: flex-start;
-  padding-top: var(--space-2);
-  padding-bottom: var(--space-2);
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  align-items: start;
+  column-gap: var(--space-3);
+  width: 100%;
+  padding: 9px var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: var(--text-body);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.q-option:hover {
+  background: var(--bg-muted);
+  color: var(--fg);
+}
+
+.q-option:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-subtle);
+}
+
+.q-option.is-on {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+  color: var(--fg);
+}
+
+/* The key chip is centred on the label's first line (line-height × font). */
+.q-option-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: calc((var(--text-body) * var(--leading-body) - 20px) / 2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: calc(10px * var(--text-scale));
+  color: var(--fg-muted);
+}
+
+.q-option.is-on .q-option-key {
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 .q-option-label {
+  min-width: 0;
   white-space: normal;
   word-break: break-word;
-  text-overflow: clip;
   line-height: var(--leading-body);
+}
+
+/* Single choice draws a round mark, multi choice a square one — the shape says
+   which rule the list follows before anything is clicked. */
+.q-option-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: calc((var(--text-body) * var(--leading-body) - 16px) / 2);
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--bg-elevated);
+}
+
+.q-option.is-multi .q-option-mark {
+  border-radius: var(--radius-xs);
+}
+
+.q-option.is-on .q-option-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+textarea.input.q-free {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 72px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  resize: vertical;
 }
 
 .dialog-desc {
