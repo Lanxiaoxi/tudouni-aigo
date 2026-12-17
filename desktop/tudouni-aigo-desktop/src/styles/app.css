@@ -548,11 +548,13 @@
   transform: rotate(180deg);
 }
 
-/* The Tracks door wears `.sb-board` but not the grid's turn: `Layers` is a
-   stack, and a quarter turn stands it on its side. Same specificity as the
-   grid's rule above, so source order is what lets this one win. */
-.sessionbar .sb-board.is-active.sb-track svg {
-  transform: none;
+/* The Tracks door turns a full circle: `Layers` is a stack with a top and a
+   bottom, so 90° stands it on its side and 180° puts it upside down. 360° is
+   the only turn that lands on the same glyph, and it still moves on the same
+   duration as the pair beside it. Same specificity as the grid's rule above,
+   so source order is what lets this one win. */
+.sessionbar .sb-board.is-active.sb-tracks svg {
+  transform: rotate(360deg);
 }
 
 /* **Engaged, not merely hovered.** While the board holds the column the button

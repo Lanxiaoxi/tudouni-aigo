@@ -3,13 +3,12 @@ import { Plus, Search } from 'lucide-react';
 import { useApp } from '@/state/store';
 import { selectTrackAvail } from '@/state/selectors/tracks';
 import { useT } from '@/i18n/useT';
-import type { TKey } from '@/i18n';
 import { EmptyState } from '@/components/ui/kit';
 import { formatRelative, formatTokensCompact } from '@/utils/format';
 import type { TrackSummary } from '@/protocol/types';
 import { activityOf } from '@/track/model';
 import { useMemberCounts, useWorkspaceTracks } from './useTracks';
-import { TrackStatusDot, trackStatusKey } from './parts';
+import { TrackStatusDot } from './parts';
 import { trackLifecycleItems, useAnchoredMenu } from './RailTracks';
 
 /**
@@ -153,7 +152,7 @@ function BoardSection({
             <span className="trk-card-name">
               <TrackStatusDot status={item.status} />
               <span className="trk-title-text">{item.title || t('track.untitled')}</span>
-              <span className={`trk-status is-${item.status}`}>{t(trackStatusKey(item.status) as TKey)}</span>
+              {/* No status word: the section head above already says it. */}
             </span>
             <span className="trk-faint">
               {t('track.meta.sessions', { n: counts.get(item.id) ?? 0 })}

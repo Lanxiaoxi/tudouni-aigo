@@ -182,14 +182,16 @@ export function SessionBar({ canFind }: { canFind: boolean }) {
    * is `railBlocked` alone, like that row: the board reads files that outlive
    * every session, and says itself when it is read-only.
    *
-   * `sb-track` keeps the engaged turn off this glyph: `Layers` is a stack, and
-   * a quarter turn would stand it on its side.
+   * `sb-tracks` gives this glyph a full turn instead of the grid's quarter:
+   * `Layers` is a stack, and 90° would stand it on its side. Plural on purpose: `.sb-track`
+   * is the Track tag's class (bordered, see track.css), and sharing it drew
+   * that border around this square.
    */
   const trackButton = (
     <Tip label={t('track.board.openHint')}>
       <button
         type="button"
-        className={`sb-board sb-track${board === 'tracks' ? ' is-active' : ''}`}
+        className={`sb-board sb-tracks${board === 'tracks' ? ' is-active' : ''}`}
         aria-label={t('track.board.title')}
         aria-pressed={board === 'tracks'}
         disabled={blocked}
