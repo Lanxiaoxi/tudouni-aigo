@@ -33,7 +33,7 @@ import {
   validateTrackTitle,
 } from '@/track/model';
 import { TRACK_LIMIT_MIRROR } from '@/track/limits';
-import { readTrackFile, saveTrackFile, TrackPathError, type TrackFileClient } from '@/track/files';
+import { listTrackDirs, readTrackFile, saveTrackFile, TrackPathError, type TrackFileClient } from '@/track/files';
 
 const track = (id: string, status: TrackSummary['status'], extra: Partial<TrackSummary> = {}): TrackSummary => ({
   id,
@@ -537,6 +537,40 @@ test('the flat file list folds into a tree, folders first', () => {
   assert.equal(tree[0].mtimeMs, 9);
 });
 
+test('an empty folder the host reports is drawn, and only in its own section', () => {
+  const tree = buildTrackTree(
+    [{ path: 'context/arch/a.md', size: 1, mtime_ms: 9, injected: true, problem: '' }],
+    'context',
+    ['context/arch', 'context/empty', 'context/empty/deeper', 'files/other'],
+  );
+  assert.deepEqual(tree.map((n) => [n.name, n.kind]), [['arch', 'dir'], ['empty', 'dir']]);
+  assert.equal(tree[0].children.length, 1, 'a folder named by both lists is drawn once');
+  assert.equal(tree[1].children[0].path, 'context/empty/deeper');
+});
+
+test('listTrackDirs walks folders under context/ and files/ and skips a missing section', async () => {
+  const root = `.tudouni/tracks/${ID_A}`;
+  const listing: Record<string, { path: string; kind: string }[]> = {
+    [`${root}/context`]: [
+      { path: `${root}/context/notes`, kind: 'dir' },
+      { path: `${root}/context/a.md`, kind: 'file' },
+    ],
+    [`${root}/context/notes`]: [{ path: `${root}/context/notes/sub`, kind: 'dir' }],
+    [`${root}/context/notes/sub`]: [],
+  };
+  const dirs = await listTrackDirs(
+    {
+      fsList: async (path) => {
+        const entries = listing[path];
+        if (entries === undefined) throw new Error('not_found');
+        return { entries };
+      },
+    },
+    root,
+  );
+  assert.deepEqual(dirs, ['context/notes', 'context/notes/sub']);
+});
+
 test('a Track title is one trimmed line of at most 80 characters', () => {
   assert.equal(validateTrackTitle('  '), 'empty');
   assert.equal(validateTrackTitle('a\nb'), 'multiline');
@@ -561,11 +595,6 @@ test('the rail\u2019s Track preferences read back, and a corrupted record falls 
   assert.equal(loadPrefs(null).trackGroup, 'track');
 });
 
-test('every Track key has both languages', () => {
-  const enKeys = Object.keys(en).filter((key) => /^(track\.|lb\.track\.|sb\.track\.|block\.track|lb\.tracks)/.test(key));
-  assert.ok(enKeys.length > 60);
-  for (const key of enKeys) assert.ok((zh as Record<string, string>)[key] !== undefined, `${key} has no Chinese`);
-});
 test('dropping a Track card on a lane maps to the runtime lifecycle verbs', () => {
   assert.equal(trackDropFor('active', 'active'), null);
   assert.deepEqual(trackDropFor('active', 'paused'), { kind: 'actions', actions: ['pause'], verb: 'pause' });
@@ -582,3 +611,8 @@ test('dropping a Track card on a lane maps to the runtime lifecycle verbs', () =
   assert.deepEqual(trackDropFor('paused', 'archived'), { kind: 'archive', verb: 'archive' });
 });
 
+test('every Track key has both languages', () => {
+  const enKeys = Object.keys(en).filter((key) => /^(track\.|lb\.track\.|sb\.track\.|block\.track|lb\.tracks)/.test(key));
+  assert.ok(enKeys.length > 60);
+  for (const key of enKeys) assert.ok((zh as Record<string, string>)[key] !== undefined, `${key} has no Chinese`);
+});

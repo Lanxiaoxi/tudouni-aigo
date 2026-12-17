@@ -109,6 +109,43 @@ export async function createTrackEntry(
   return rel;
 }
 
+/** The slice of the host client `listTrackDirs` uses. */
+export interface TrackDirClient {
+  fsList(path: string): Promise<{ entries: { path: string; kind: string }[] }>;
+}
+
+/** Most folders `listTrackDirs` walks: a bound, not a feature. */
+export const TRACK_DIRS_MAX = 200;
+
+/**
+ * Every folder under `context/` and `files/`, Track-relative. The runtime's
+ * detail lists files only, so this is how an empty folder reaches the tree.
+ * A section that does not exist yet (fresh Track) is simply empty.
+ */
+export async function listTrackDirs(client: TrackDirClient, root: string): Promise<string[]> {
+  const found: string[] = [];
+  const queue: string[] = ['context', 'files'];
+  while (queue.length > 0 && found.length < TRACK_DIRS_MAX) {
+    const rel = queue.shift() as string;
+    const dir = trackDirPath(root, rel);
+    if (dir === null) continue;
+    let entries: { path: string; kind: string }[];
+    try {
+      entries = (await client.fsList(dir)).entries;
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.kind !== 'dir' || !entry.path.startsWith(`${root}/`)) continue;
+      const child = entry.path.slice(root.length + 1);
+      if (trackFilePath(root, child) === null) continue;
+      found.push(child);
+      queue.push(child);
+    }
+  }
+  return found.slice(0, TRACK_DIRS_MAX);
+}
+
 export async function renameTrackFile(
   client: TrackFileClient,
   root: string,

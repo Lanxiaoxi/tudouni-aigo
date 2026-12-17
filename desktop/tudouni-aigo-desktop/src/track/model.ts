@@ -318,9 +318,33 @@ export interface TrackTreeNode {
 export function buildTrackTree(
   files: readonly (TrackContextFile | TrackResourceFile)[],
   section: TrackSection,
+  /** Folders (Track-relative, `context/notes`) to draw even with no file in
+   *  them. The runtime's lists name files only, so an empty folder a person
+   *  just made would otherwise not exist on screen. */
+  dirs: readonly string[] = [],
 ): TrackTreeNode[] {
   const root: TrackTreeNode = { name: '', path: section, kind: 'dir', size: 0, mtimeMs: 0, children: [] };
   const prefix = `${section}/`;
+  for (const dir of dirs) {
+    if (!dir.startsWith(prefix)) continue;
+    const parts = dir.slice(prefix.length).split('/').filter((part) => part !== '');
+    let node = root;
+    parts.forEach((part, index) => {
+      let next = node.children.find((child) => child.name === part && child.kind === 'dir');
+      if (next === undefined) {
+        next = {
+          name: part,
+          path: `${section}/${parts.slice(0, index + 1).join('/')}`,
+          kind: 'dir',
+          size: 0,
+          mtimeMs: 0,
+          children: [],
+        };
+        node.children.push(next);
+      }
+      node = next;
+    });
+  }
   for (const file of files) {
     if (!file.path.startsWith(prefix)) continue;
     const parts = file.path.slice(prefix.length).split('/').filter((part) => part !== '');

@@ -138,7 +138,7 @@ export const zhPart6: Record<string, string> = {
   'lb.track.flat': '显示平铺列表',
   'lb.track.newIn': '在「{name}」下新建会话',
   'lb.track.menu': 'Track 操作',
-  'lb.track.willJoin': '将加入：{name}',
+  'lb.track.default': '默认',
   'lb.track.noJoin': '不加入 Track',
   'lb.track.paused': '已暂停',
   'lb.track.chooseForNew': '为新会话选择 Track',

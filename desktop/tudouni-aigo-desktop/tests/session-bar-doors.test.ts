@@ -106,11 +106,25 @@ test('both doors pivot, each by its own glyph\'s angle', () => {
   const both = [...app.matchAll(/\.sessionbar \.sb-board\.is-active[^{]*\{[^}]*rotate\((\d+)deg\)/g)].map(
     (m) => m[0],
   );
-  assert.equal(both.length, 2, 'expected exactly two engaged-angle rules');
+  // The Tracks door is the third: `Layers` has a top and a bottom, so neither a
+  // quarter nor a half lands on the same glyph; a full turn does. It also
+  // matches the grid's `:not(.sb-ticket)` rule, so it must come after it with
+  // the same specificity, and source order is what makes it win.
+  assert.match(
+    app,
+    /\.sessionbar \.sb-board\.is-active\.sb-tracks svg \{\s*transform: rotate\(360deg\);/,
+    'the Tracks door no longer turns a full circle',
+  );
+  assert.equal(both.length, 3, 'expected exactly three engaged-angle rules');
   assert.ok(
     both.some((rule) => rule.includes(':not(.sb-ticket)')) &&
-      both.some((rule) => rule.includes('.sb-ticket svg')),
-    'the two angles are not scoped apart: one would silently win',
+      both.some((rule) => rule.includes('.sb-ticket svg')) &&
+      both.some((rule) => rule.includes('.sb-tracks svg')),
+    'the angles are not scoped apart: one would silently win',
+  );
+  assert.ok(
+    app.indexOf('.sb-board.is-active.sb-tracks svg') > app.indexOf('.sb-board.is-active:not(.sb-ticket) svg'),
+    'the Tracks rule must follow the grid rule, or the grid\u2019s quarter turn wins',
   );
   // And the engaged fill is shared by both doors, or the pair reads as two
   // different states of one thing.

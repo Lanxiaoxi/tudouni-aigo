@@ -481,13 +481,9 @@
   color: var(--accent-tint-text);
 }
 
-/* The injected-text card in the side column (it used to be a footer strip). */
+/* The injected-text door in the side column; the text opens in `.trk-preview`. */
 .trk-injected-card {
   padding: var(--space-2);
-}
-
-.trk-injected-bar .btn-ghost {
-  color: var(--fg);
 }
 
 .trk-injected-bar {
@@ -497,16 +493,8 @@
   gap: var(--space-1);
 }
 
-.trk-injected {
-  margin-top: var(--space-2);
-  max-height: 320px;
-  overflow: auto;
-  border-top: 1px solid var(--border-subtle);
-  padding-top: var(--space-2);
-}
-
-.trk-injected .trk-pre {
-  padding: 0;
+.trk-injected-bar .btn-ghost {
+  color: var(--fg);
 }
 
 /* ---------------- the Tracks board ---------------- */
@@ -530,6 +518,18 @@
 }
 
 .trk-section {
+  margin-bottom: var(--space-4);
+}
+
+.trk-section-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
 /* Lanes are the board's drop targets: they stretch to the body's height (the
    body is a row) so a card can be let go anywhere in the column, not only on
    top of another card. */
@@ -595,18 +595,6 @@
 .trk-drag-hint {
   font-size: var(--text-caption);
   color: var(--fg-muted);
-}
-
-  margin-bottom: var(--space-4);
-}
-
-.trk-section-head {
-  display: flex;
-  align-items: center;
-  margin-bottom: var(--space-2);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  color: var(--fg-secondary);
 }
 
 .trk-cards {
@@ -820,16 +808,6 @@
   border-bottom-left-radius: 4px;
 }
 
-/* "Joins: X": a caption under the button, one line, never wrapped. */
-.lb-new-will {
-  padding: 3px 12px 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-caption);
-  color: var(--fg-muted);
-}
-
 .lb-trk-group,
 .lb-new {
   container-type: inline-size;
@@ -931,8 +909,7 @@
 
 /* Narrow rail: the supporting detail goes first, the name never wraps. */
 @container (max-width: 240px) {
-  .lb-trk-tag,
-  .lb-new-will {
+  .lb-trk-tag {
     display: none;
   }
 }

@@ -995,6 +995,14 @@
   outline: none;
 }
 
+.dock-menu-item-detail {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--space-3);
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
 /* The item whose submenu is showing keeps the hover look while focus is in it. */
 .dock-menu-item.is-open {
   background: var(--bg-muted);

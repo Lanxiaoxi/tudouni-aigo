@@ -43,6 +43,7 @@ import {
 import {
   createTrackEntry,
   deleteTrackFile,
+  listTrackDirs,
   readTrackFile,
   renameTrackFile,
   saveTrackFile,
@@ -95,8 +96,13 @@ export function TrackView() {
   // same Markdown file still lands in source mode.
   const [editTarget, setEditTarget] = useState<string | null>(null);
   const [editRev, setEditRev] = useState(0);
-  const editFile = (rel: string) => {
+  // Picking a file hands the preview pane back from the injected text.
+  const pickFile = (rel: string | null) => {
+    setShowInjected(false);
     setSelected(rel);
+  };
+  const editFile = (rel: string) => {
+    pickFile(rel);
     setEditTarget(rel);
     setEditRev((n) => n + 1);
   };
@@ -120,8 +126,27 @@ export function TrackView() {
     () => (detail ? recentFiles(detail.context_files, detail.resource_files, 5) : []),
     [detail],
   );
-  const ctxTree = useMemo(() => buildTrackTree(detail?.context_files ?? [], 'context'), [detail]);
-  const resTree = useMemo(() => buildTrackTree(detail?.resource_files ?? [], 'files'), [detail]);
+  // Folders come from the host, not the runtime: the detail lists files only,
+  // so an empty folder (just made, or emptied) would be invisible otherwise.
+  // Re-listed whenever a fresh detail arrives, which every file act asks for.
+  const [dirs, setDirs] = useState<string[]>([]);
+  const dirClient = host.client;
+  const root = detail?.root;
+  useEffect(() => {
+    if (dirClient === undefined || root === undefined) {
+      setDirs([]);
+      return;
+    }
+    let live = true;
+    void listTrackDirs(dirClient, root).then((found) => {
+      if (live) setDirs(found);
+    });
+    return () => {
+      live = false;
+    };
+  }, [dirClient, root, detail]);
+  const ctxTree = useMemo(() => buildTrackTree(detail?.context_files ?? [], 'context', dirs), [detail, dirs]);
+  const resTree = useMemo(() => buildTrackTree(detail?.resource_files ?? [], 'files', dirs), [detail, dirs]);
 
   async function act(action: 'pause' | 'resume' | 'archive' | 'reopen' | 'delete') {
     if (action === 'archive' || action === 'delete') {
@@ -314,7 +339,7 @@ export function TrackView() {
             nodes={ctxTree}
             detail={detail}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={pickFile}
             onEdit={editFile}
             canWrite={host.canWrite && writable}
             onEntry={setEntry}
@@ -327,14 +352,41 @@ export function TrackView() {
             nodes={resTree}
             detail={detail}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={pickFile}
             onEdit={editFile}
             canWrite={host.canWrite && writable}
             onEntry={setEntry}
             onUpload={writable ? () => void upload() : undefined}
           />
           <div className="trk-preview">
-            {selected !== null && detail !== undefined ? (
+            {/* The injected text borrows the preview pane rather than growing the
+                side card: the side column is narrow and already holds three
+                cards, while this pane is the wide one and is idle until a file
+                is picked. Picking a file (tree or "Recently changed") hands the
+                pane back, see `pickFile`. */}
+            {showInjected ? (
+              <div className="trk-pane">
+                <div className="trk-pane-bar">
+                  <span className="trk-pane-path">{t('track.injected.title')}</span>
+                  <span className="grow" />
+                  <Tip label={t('lb.refreshSessions')}>
+                    <button type="button" className="lb-icon" aria-label={t('lb.refreshSessions')} onClick={refresh}>
+                      <RefreshCw size={12} />
+                    </button>
+                  </Tip>
+                  <button type="button" className="btn btn-ghost btn-compact" onClick={() => setShowInjected(false)}>
+                    {t('track.injected.hide')}
+                  </button>
+                </div>
+                <div className="trk-pane-body">
+                  <pre className="trk-pre mono">
+                    {detail?.injection_text !== undefined && detail.injection_text !== ''
+                      ? detail.injection_text
+                      : t('track.injected.empty')}
+                  </pre>
+                </div>
+              </div>
+            ) : selected !== null && detail !== undefined ? (
               <TrackFilePane
                 key={`${detail.id}:${selected}:${editRev}`}
                 detail={detail}
@@ -406,7 +458,7 @@ export function TrackView() {
               <ul className="trk-list">
                 {recent.map((file) => (
                   <li key={file.path}>
-                    <button type="button" className="trk-link" onClick={() => setSelected(file.path)}>
+                    <button type="button" className="trk-link" onClick={() => pickFile(file.path)}>
                       <span className="trk-link-text">{file.path}</span>
                       <span className="trk-faint">{formatRelative(file.mtimeMs)}</span>
                     </button>
@@ -416,15 +468,14 @@ export function TrackView() {
             )}
           </div>
 
-          {/* What is injected: a side card under "Recently changed" rather than
-              a footer strip under the whole view, so it sits with the other
-              facts about the Track instead of far from them. */}
+          {/* The door to what is injected stays with the other facts about the
+              Track; the text itself opens in the preview pane on the left. */}
           <div className="trk-card trk-injected-card">
             <div className="trk-injected-bar">
               <button
                 type="button"
                 className="btn btn-ghost btn-compact"
-                aria-expanded={showInjected}
+                aria-pressed={showInjected}
                 onClick={() => setShowInjected((on) => !on)}
               >
                 <ScrollText size={12} />
@@ -436,16 +487,6 @@ export function TrackView() {
                 </button>
               </Tip>
             </div>
-            {showInjected ? (
-              <div className="trk-injected">
-                <div className="trk-card-title">{t('track.injected.title')}</div>
-                <pre className="trk-pre mono">
-                  {detail?.injection_text !== undefined && detail.injection_text !== ''
-                    ? detail.injection_text
-                    : t('track.injected.empty')}
-                </pre>
-              </div>
-            ) : null}
           </div>
         </aside>
       </div>

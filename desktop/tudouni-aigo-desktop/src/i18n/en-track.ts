@@ -146,7 +146,7 @@ export const enTrack = {
   'lb.track.flat': 'Show a plain list',
   'lb.track.newIn': 'New session in “{name}”',
   'lb.track.menu': 'Track actions',
-  'lb.track.willJoin': 'Joins: {name}',
+  'lb.track.default': 'Default',
   'lb.track.noJoin': 'No Track',
   'lb.track.paused': 'paused',
   'lb.track.chooseForNew': 'Choose a Track for the new session',

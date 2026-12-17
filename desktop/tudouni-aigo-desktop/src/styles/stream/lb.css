@@ -201,9 +201,11 @@
 /* The section name: **body size, sentence case, no tracking.**
    It was 10.5px, which once Sessions grew Track groups under it read *below*
    the 12px/600 Track heads it contains — the tree's top level looked like its
-   smallest. At body size and 600 it sits a step above the Track heads, while
-   the muted colour keeps it a shelf label rather than a row. Still sentence
-   case: the old 11px all-caps label read as an OS status bar. */
+   smallest. At body size and 600 it sits a step above the Track heads. Full
+   foreground rather than `--fg-secondary`: the secondary grey read as faded
+   next to the rows' own names, so the two shelves were the faintest text in
+   the rail. Still sentence case: the old 11px all-caps label read as an OS
+   status bar. */
 .lb-section-head .lb-title {
   flex: 1 1 auto;
   min-width: 0;
@@ -213,7 +215,7 @@
   font-size: var(--text-body);
   font-weight: 600;
   letter-spacing: 0.01em;
-  color: var(--fg-secondary);
+  color: var(--fg);
 }
 
 /* Flat rows, not cards: the gutter between two rows is the whitespace their own

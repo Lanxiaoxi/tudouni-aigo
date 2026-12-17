@@ -122,9 +122,12 @@ export function NewSessionSplit({ disabled }: { disabled: boolean }) {
   const menu = useAnchoredMenu(t('lb.track.chooseForNew'));
   const joinable = tracks.list.filter((item) => item.broken === '' && (item.status === 'active' || item.status === 'paused'));
   const showSplit = avail === 'ok';
-  const defaultTitle = tracks.list.find((item) => item.id === defaultId)?.title ?? '';
 
   function openMenu(anchor: HTMLElement) {
+    // The default is marked in the menu, not captioned under the button: the
+    // caption was one more line in a crowded rail, and it answered the question
+    // before anyone asked it. Here it sits beside the choices it is one of.
+    const mark = t('lb.track.default');
     const items: MenuItem[] = [];
     for (const track of joinable) {
       items.push({
@@ -132,6 +135,7 @@ export function NewSessionSplit({ disabled }: { disabled: boolean }) {
         label: track.status === 'paused' ? `${track.title} (${t('lb.track.paused')})` : track.title,
         icon: <TrackStatusDot status={track.status} />,
         onSelect: () => void useApp.getState().newSession(track.id),
+        ...(track.id === defaultId ? { detail: mark } : {}),
       });
     }
     items.push({
@@ -139,6 +143,7 @@ export function NewSessionSplit({ disabled }: { disabled: boolean }) {
       label: t('lb.track.noJoin'),
       onSelect: () => void useApp.getState().newSession(null),
       separatorBefore: joinable.length > 0,
+      ...(defaultId === '' ? { detail: mark } : {}),
     });
     items.push({
       id: 'create',
@@ -171,11 +176,6 @@ export function NewSessionSplit({ disabled }: { disabled: boolean }) {
           </button>
         ) : null}
       </div>
-      {showSplit && tracks.loaded && tracks.list.length > 0 ? (
-        <div className="lb-new-will" title={defaultTitle !== '' ? defaultTitle : undefined}>
-          {defaultId !== '' ? t('lb.track.willJoin', { name: defaultTitle }) : t('lb.track.noJoin')}
-        </div>
-      ) : null}
       {menu.node}
     </>
   );
