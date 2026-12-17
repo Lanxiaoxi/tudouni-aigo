@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>tudouni-aigo 桌面端架构</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@400&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', 'Noto Sans SC', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif SC', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1040px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · A→ Diagram Design</p>
+    <h1>tudouni-aigo 桌面端架构</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1040 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="desktop-arch-title desktop-arch-desc">
+        <title id="desktop-arch-title">tudouni-aigo 桌面端架构</title>
+        <desc id="desktop-arch-desc">Tauri 2 窗口内 WebView 与 Rust shell 通过 IPC 协作，Rust shell 以 JSONL stdio 子进程方式驱动 Go 运行时，并可经 SSH 连接远程工作区运行时，运行时再调用模型 API。</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- zone -->
+        <rect x="40" y="140" width="380" height="296" rx="8"
+              fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="56" y="144" width="148" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="130" y="153" fill="#5a6580" font-size="7" font-family="Geist Mono, monospace" text-anchor="middle" letter-spacing="0.14em">TAURI 2 WINDOW</text>
+
+        <!-- arrows (drawn before nodes) -->
+        <!-- WebView -> Rust shell: IPC, down -->
+        <line x1="220" y1="276" x2="220" y2="312"
+              stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="228" y="282" width="56" height="16" fill="#f5f5f5"/>
+        <text x="232" y="293" fill="#5a6580" font-size="8" font-family="Geist Mono, monospace" letter-spacing="0.08em">IPC</text>
+
+        <!-- Rust shell -> local Go runtime: JSONL stdio, right -->
+        <line x1="364" y1="236" x2="516" y2="236"
+              stroke="#2e5aa8" stroke-width="1.6" marker-end="url(#arrow-link)"/>
+        <rect x="390" y="214" width="100" height="16" fill="#f5f5f5"/>
+        <text x="440" y="225" fill="#2e5aa8" font-size="8" font-weight="500" font-family="Geist Mono, monospace" text-anchor="middle" letter-spacing="0.08em">JSONL / stdio</text>
+
+        <!-- Rust shell -> remote Go runtime: SSH, right then down -->
+        <path d="M 364,388 H 516 Q 524,388 524,396 V 428"
+              fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <rect x="390" y="366" width="100" height="16" fill="#f5f5f5"/>
+        <text x="440" y="377" fill="#5a6580" font-size="8" font-family="Geist Mono, monospace" text-anchor="middle" letter-spacing="0.08em">SSH · exec</text>
+
+        <!-- local Go runtime -> model API -->
+        <line x1="844" y1="236" x2="876" y2="236"
+              stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="842" y="214" width="36" height="16" fill="#f5f5f5"/>
+        <text x="860" y="225" fill="#5a6580" font-size="8" font-family="Geist Mono, monospace" text-anchor="middle" letter-spacing="0.08em">model</text>
+
+        <!-- remote Go runtime -> model API: right then up -->
+        <path d="M 844,476 H 888 Q 896,476 896,468 V 288"
+              fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- callout -->
+        <rect x="40" y="480" width="944" height="36" rx="6"
+              fill="#f5f5f5" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="512" y="503" fill="#2d3142" font-size="13" font-style="italic"
+              font-family="Instrument Serif, Noto Serif SC, serif" text-anchor="middle">一个会话 = 一个子进程：会话不会迁移，两个会话同时运行只是同时存在。</text>
+
+        <!-- node: WebView (React 19) -->
+        <rect x="80" y="180" width="280" height="96" rx="6"
+              fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+        <text x="100" y="214" fill="#2d3142" font-size="14" font-weight="600"
+              font-family="Geist, Noto Sans SC, sans-serif">WebView · React 19 + Vite</text>
+        <text x="100" y="236" fill="#4f5d75" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">UI · 状态 · i18n · 命令面板 · 模态框</text>
+        <text x="100" y="254" fill="#5a6580" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">协议投影 · 通知 · 粘贴图片</text>
+
+        <!-- node: Rust shell (Tauri 2) -->
+        <rect x="80" y="320" width="280" height="96" rx="6"
+              fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+        <text x="100" y="354" fill="#2d3142" font-size="14" font-weight="600"
+              font-family="Geist, Noto Sans SC, sans-serif">Rust shell · Tauri 2</text>
+        <text x="100" y="376" fill="#4f5d75" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">子进程桥 · 窗口 / 托盘 / 通知</text>
+        <text x="100" y="394" fill="#5a6580" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">SSH 后端 · 图片暂存 · 关闭守护</text>
+
+        <!-- node: local Go runtime (focal) -->
+        <rect x="520" y="180" width="320" height="112" rx="6"
+              fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+        <text x="540" y="214" fill="#111111" font-size="14" font-weight="600"
+              font-family="Geist, Noto Sans SC, sans-serif">Go 运行时（本地子进程）</text>
+        <text x="540" y="236" fill="#4f5d75" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">--runtime-stdio · cwd = 工作区</text>
+        <text x="540" y="254" fill="#5a6580" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">智能体循环 · 工具 · 权限 · 会话</text>
+        <text x="540" y="272" fill="#bf4520" font-size="9" font-weight="500" font-family="Geist Mono, Noto Sans SC, monospace">一个会话 = 一个子进程</text>
+
+        <!-- node: remote Go runtime (external) -->
+        <rect x="520" y="432" width="320" height="88" rx="6"
+              fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1.2" stroke-dasharray="4,3"/>
+        <text x="540" y="462" fill="#2d3142" font-size="14" font-weight="600"
+              font-family="Geist, Noto Sans SC, sans-serif">Go 运行时（远程主机）</text>
+        <text x="540" y="484" fill="#4f5d75" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">cd &lt;workspace&gt; && exec &lt;binary&gt;</text>
+        <text x="540" y="502" fill="#5a6580" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">经 SSH 驱动 · 同一 JSONL 协议</text>
+
+        <!-- node: model API (external) -->
+        <rect x="880" y="180" width="120" height="112" rx="6"
+              fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1.2"/>
+        <text x="900" y="228" fill="#2d3142" font-size="14" font-weight="600"
+              font-family="Geist, Noto Sans SC, sans-serif">模型 API</text>
+        <text x="900" y="250" fill="#4f5d75" font-size="9" font-family="Geist Mono, Noto Sans SC, monospace">外部 · 按调用计费</text>
+
+        <!-- legend -->
+        <line x1="80" y1="540" x2="120" y2="540" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="132" y="543" fill="#5a6580" font-size="9" font-family="Geist, Noto Sans SC, sans-serif">消息流</text>
+
+        <line x1="216" y1="540" x2="256" y2="540" stroke="#2e5aa8" stroke-width="1.6" marker-end="url(#arrow-link)"/>
+        <text x="268" y="543" fill="#5a6580" font-size="9" font-family="Geist, Noto Sans SC, sans-serif">JSONL / stdio（每会话一条）</text>
+
+        <line x1="456" y1="540" x2="496" y2="540" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="508" y="543" fill="#5a6580" font-size="9" font-family="Geist, Noto Sans SC, sans-serif">SSH（可选，远程工作区）</text>
+
+        <line x1="700" y1="540" x2="740" y2="540" stroke="#bf4520" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+        <text x="752" y="543" fill="#5a6580" font-size="9" font-family="Geist, Noto Sans SC, sans-serif">会话子进程（焦点）</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
