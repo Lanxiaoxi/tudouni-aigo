@@ -398,7 +398,12 @@
   opacity: 1;
 }
 
-.trk-row .lb-icon.is-armed {
+/* The `:hover` twin is load-bearing: the press that arms the button leaves the
+   pointer on it, and `.lb-icon:hover:not(:disabled)` (lb.css, loaded later) ties
+   the plain selector on specificity and wins on order, which painted the armed
+   button in the neutral hover colour until the pointer left. */
+.trk-row .lb-icon.is-armed,
+.trk-row .lb-icon.is-armed:hover:not(:disabled) {
   color: var(--destructive-text);
   background: var(--destructive-subtle);
 }
