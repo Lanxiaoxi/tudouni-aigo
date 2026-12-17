@@ -12,6 +12,7 @@
  */
 import {
   TRACK_MIN_PROTOCOL,
+  type TrackActionKind,
   type TrackContextFile,
   type TrackResourceFile,
   type TrackStatus,
@@ -101,6 +102,34 @@ export type DefaultTrackWhy =
 /** A Track a new session may join by default. */
 export function isJoinable(track: TrackSummary | undefined): track is TrackSummary {
   return track !== undefined && track.broken === '' && track.status === 'active';
+}
+
+/** What letting a card go over a board lane means. The names double as the
+ *  catalogue's `track.drop.verb.*` keys. */
+export type TrackDropVerb = 'pause' | 'resume' | 'archive' | 'reopen' | 'reopenPause';
+
+export type TrackDrop =
+  /** Lifecycle verbs run in order, stopping at the first refusal. */
+  | { kind: 'actions'; actions: TrackActionKind[]; verb: Exclude<TrackDropVerb, 'archive'> }
+  /** Archiving asks first (member sessions stop getting the Track's context),
+   *  so the drop opens the same confirm the menu's Archive opens. */
+  | { kind: 'archive'; verb: 'archive' };
+
+/**
+ * What dropping a Track of status `from` on the lane `to` does, or `null` when
+ * nothing. The gesture adds no verb of its own: every plan is the runtime's
+ * `pause`/`resume`/`archive`/`reopen` (internal/track `next`). The one lane the
+ * state machine has no single edge for is archived -> paused, which is a reopen
+ * followed by a pause.
+ */
+export function trackDropFor(from: TrackStatus, to: TrackStatus): TrackDrop | null {
+  if (from === to) return null;
+  if (to === 'archived') return { kind: 'archive', verb: 'archive' };
+  if (from === 'active') return { kind: 'actions', actions: ['pause'], verb: 'pause' };
+  if (from === 'paused') return { kind: 'actions', actions: ['resume'], verb: 'resume' };
+  return to === 'active'
+    ? { kind: 'actions', actions: ['reopen'], verb: 'reopen' }
+    : { kind: 'actions', actions: ['reopen', 'pause'], verb: 'reopenPause' };
 }
 
 /**

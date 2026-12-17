@@ -391,9 +391,6 @@ export function TrackView() {
                     >
                       <MessageSquare size={12} aria-hidden />
                       <span className="trk-link-text">{sessionDisplayName(row, t('lb.untitled'))}</span>
-                      {row.modifiedAt !== null ? (
-                        <span className="trk-faint">{formatRelative(row.modifiedAt * 1000)}</span>
-                      ) : null}
                     </button>
                   </li>
                 ))}

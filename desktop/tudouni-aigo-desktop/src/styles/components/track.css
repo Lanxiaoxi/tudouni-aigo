@@ -246,6 +246,11 @@
   .trk-side {
     flex: none;
   }
+
+  /* Stacked lanes size to their cards; a zero flex-basis would collapse them. */
+  .trk-lanes > .trk-section {
+    flex: none;
+  }
 }
 
 .trk-card {
@@ -262,7 +267,9 @@
   font-size: var(--text-caption);
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--fg-secondary);
+  /* Section headings read as labels for the whole card, so they take the full
+     foreground rather than the secondary grey used by the rows below. */
+  color: var(--fg);
 }
 
 .trk-tree .trk-card-title {
@@ -479,6 +486,10 @@
   padding: var(--space-2);
 }
 
+.trk-injected-bar .btn-ghost {
+  color: var(--fg);
+}
+
 .trk-injected-bar {
   display: flex;
   align-items: center;
@@ -519,6 +530,73 @@
 }
 
 .trk-section {
+/* Lanes are the board's drop targets: they stretch to the body's height (the
+   body is a row) so a card can be let go anywhere in the column, not only on
+   top of another card. */
+.trk-lanes > .trk-section {
+  flex: 1 1 0;
+  min-width: 220px;
+  margin-bottom: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  transition: box-shadow var(--motion-fast) var(--ease-out);
+}
+
+.trk-section.is-target {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.trk-lane-empty {
+  padding: var(--space-3);
+  border: 1px dashed var(--lb-line);
+  border-radius: var(--radius-md);
+  text-align: center;
+  font-size: var(--text-compact);
+}
+
+/* Held cards must not select text or let the browser start its own drag. */
+.trk-lanes .trk-card-item {
+  touch-action: none;
+  user-select: none;
+}
+
+.trk-card-item.is-dragging {
+  opacity: 0.4;
+}
+
+/* The card in flight: fixed at the pointer and never hit-testable, so it cannot
+   steal the drop it is standing over. */
+.trk-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--space-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
+  opacity: 0.94;
+}
+
+.trk-drag-title {
+  overflow: hidden;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trk-drag-hint {
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
   margin-bottom: var(--space-4);
 }
 

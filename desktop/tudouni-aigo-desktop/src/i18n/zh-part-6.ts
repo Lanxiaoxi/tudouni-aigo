@@ -119,6 +119,17 @@ export const zhPart6: Record<string, string> = {
   'track.board.section.archived': '已归档',
   'track.board.card.files': '{n} 个上下文文件',
   'track.board.card.updated': '{when}有动静',
+  'track.board.lane.empty': '这里还没有 Track',
+  'track.drop.overNone': '拖到这里不会发生什么',
+  'track.drop.verb.pause': '拖放到此处暂停',
+  'track.drop.verb.resume': '拖放到此处恢复',
+  'track.drop.verb.archive': '拖放到此处归档',
+  'track.drop.verb.reopen': '拖放到此处重新打开',
+  'track.drop.verb.reopenPause': '拖放到此处重新打开并暂停',
+  'track.drop.announce.pause': '{title} 已暂停。',
+  'track.drop.announce.resume': '{title} 已恢复。',
+  'track.drop.announce.reopen': '{title} 已重新打开。',
+  'track.drop.announce.reopenPause': '{title} 已重新打开并暂停。',
 
   /* ---------------- left rail ---------------- */
   'lb.tracks': 'Tracks',

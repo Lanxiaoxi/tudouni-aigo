@@ -28,6 +28,7 @@ import {
   memberCounts,
   trackAvailability,
   trackFilePath,
+  trackDropFor,
   trackSupportOf,
   validateTrackTitle,
 } from '@/track/model';
@@ -565,3 +566,19 @@ test('every Track key has both languages', () => {
   assert.ok(enKeys.length > 60);
   for (const key of enKeys) assert.ok((zh as Record<string, string>)[key] !== undefined, `${key} has no Chinese`);
 });
+test('dropping a Track card on a lane maps to the runtime lifecycle verbs', () => {
+  assert.equal(trackDropFor('active', 'active'), null);
+  assert.deepEqual(trackDropFor('active', 'paused'), { kind: 'actions', actions: ['pause'], verb: 'pause' });
+  assert.deepEqual(trackDropFor('paused', 'active'), { kind: 'actions', actions: ['resume'], verb: 'resume' });
+  assert.deepEqual(trackDropFor('archived', 'active'), { kind: 'actions', actions: ['reopen'], verb: 'reopen' });
+  // No single edge: archived -> paused is a reopen followed by a pause.
+  assert.deepEqual(trackDropFor('archived', 'paused'), {
+    kind: 'actions',
+    actions: ['reopen', 'pause'],
+    verb: 'reopenPause',
+  });
+  // Archiving asks first, from either live status.
+  assert.deepEqual(trackDropFor('active', 'archived'), { kind: 'archive', verb: 'archive' });
+  assert.deepEqual(trackDropFor('paused', 'archived'), { kind: 'archive', verb: 'archive' });
+});
+

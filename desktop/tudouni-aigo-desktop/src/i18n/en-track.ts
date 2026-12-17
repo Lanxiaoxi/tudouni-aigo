@@ -127,6 +127,17 @@ export const enTrack = {
   'track.board.section.archived': 'Archived',
   'track.board.card.files': '{n} context file(s)',
   'track.board.card.updated': 'Active {when}',
+  'track.board.lane.empty': 'Nothing here',
+  'track.drop.overNone': 'Nothing happens here',
+  'track.drop.verb.pause': 'Drop to pause',
+  'track.drop.verb.resume': 'Drop to resume',
+  'track.drop.verb.archive': 'Drop to archive',
+  'track.drop.verb.reopen': 'Drop to reopen',
+  'track.drop.verb.reopenPause': 'Drop to reopen as paused',
+  'track.drop.announce.pause': '{title} paused.',
+  'track.drop.announce.resume': '{title} resumed.',
+  'track.drop.announce.reopen': '{title} reopened.',
+  'track.drop.announce.reopenPause': '{title} reopened as paused.',
 
   /* ---------------- left rail ---------------- */
   'lb.tracks': 'Tracks',
