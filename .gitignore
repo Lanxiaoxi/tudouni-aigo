@@ -65,3 +65,7 @@ tudouni-ai/
 
 # A locally built cg binary.
 cg.exe
+
+# Local analysis runs: raw data dumps (a 120MB zip, pickles) and their reports.
+# Kept on disk, never in the repo: the zip alone is over GitHub's 100MB limit.
+analysis/
