@@ -22,6 +22,9 @@ import {
   type DockToMain,
 } from '@/state/workspaceDock/windowRole';
 import { ContextTracker, applyContext, dockOutcome, freshApplied } from '@/dock/context';
+import { selectTrackAvail, selectWorkspaceTracks } from '@/state/selectors/tracks';
+import { trackWsOfBucket } from '@/state/trackLanding';
+import type { TrackDetail, TrackSummary } from '@/protocol/types';
 
 /* ---------------- a fake localStorage ---------------- */
 
@@ -284,6 +287,43 @@ test('context: a pick from the main window opens the Explorer navigator in the d
   assert.equal(dock.getState().dockPick, 'attach');
   assert.equal(dock.getState().dockMode, 'explorer');
   assert.equal(dock.getState().dockPane, 'navigator');
+});
+
+test('context: the dock window borrows the main window\'s Track list and availability', () => {
+  const main = createAppStore();
+  const tracker = new ContextTracker();
+  tracker.update(main.getState());
+  const dock = createAppStore();
+  let { applied } = applyContext(dock, tracker.payload(main.getState()), freshApplied());
+  assert.equal(selectTrackAvail(dock.getState()), 'offline');
+
+  // The main window has a live Track-speaking session and a list for its workspace.
+  const bucket = createSessionBucket('k1', 'C:/local/app', { ericai: false, maxSteps: null });
+  bucket.ready = true;
+  bucket.session = { ...(bucket.session ?? {}), workspace: 'C:/local/app', protocol: 25 } as typeof bucket.session;
+  const ws = trackWsOfBucket(bucket) as string;
+  const track = { id: 'tr-1', title: 'test', status: 'active', broken: '' } as TrackSummary;
+  main.setState({
+    sessions: { k1: bucket },
+    order: ['k1'],
+    activeKey: 'k1',
+    tracks: { [ws]: { list: [track], loaded: true, details: { 'tr-1': {} as TrackDetail }, error: null, at: 1 } },
+  });
+  assert.equal(tracker.update(main.getState()), true);
+  ({ applied } = applyContext(dock, tracker.payload(main.getState()), applied));
+  assert.equal(selectTrackAvail(dock.getState()), 'ok');
+  assert.deepEqual(selectWorkspaceTracks(dock.getState()).list.map((t) => t.id), ['tr-1']);
+  assert.deepEqual(selectWorkspaceTracks(dock.getState()).details, {}, 'details do not ride the context');
+  assert.ok(applied.rev !== null);
+});
+
+test('dock window: asking for the Track list goes to the main window', () => {
+  markDockWindow();
+  const sent = capture();
+  const store = createAppStore();
+  store.getState().requestTracks();
+  store.getState().requestTracks('tr-1');
+  assert.deepEqual(sent, [{ t: 'request_tracks' }, { t: 'request_tracks', trackId: 'tr-1' }]);
 });
 
 /* ---------------- how the window ends (D9) ---------------- */

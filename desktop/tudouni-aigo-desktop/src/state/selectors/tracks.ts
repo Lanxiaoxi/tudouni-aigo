@@ -11,6 +11,8 @@ import { activeTrackWs, effectiveSessionTrack, trackFactsOf } from '../trackLand
 
 /** The Tracks of the workspace on screen. */
 export function selectWorkspaceTracks(s: AppStore): WorkspaceTracks {
+  // The detached dock window has no sessions: it shows the main window's list.
+  if (s.dockTracks) return s.dockTracks.tracks;
   const ws = activeTrackWs(s);
   return ws === null ? NO_TRACKS : (s.tracks[ws] ?? NO_TRACKS);
 }
@@ -18,6 +20,7 @@ export function selectWorkspaceTracks(s: AppStore): WorkspaceTracks {
 /** `ok`: a live session can carry Track messages; `old`: the runtime here
  *  predates Track; `offline`: nothing live to ask. */
 export function selectTrackAvail(s: AppStore): 'ok' | 'old' | 'offline' {
+  if (s.dockTracks) return s.dockTracks.avail;
   return trackAvailability(trackFactsOf(s), activeTrackWs(s), s.activeKey).kind;
 }
 

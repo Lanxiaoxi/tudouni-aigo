@@ -19,6 +19,7 @@
 import type { DockMode, DockPick, WorkspaceUiState } from './uiState';
 import type { ActiveWorkspaceKey } from './selectors';
 import type { WorkspaceTarget } from '@/workspaceHost/connection';
+import type { WorkspaceTracks } from '../tracksState';
 
 /**
  * The workspace the detached dock window shows. Only ever set in that window:
@@ -29,6 +30,17 @@ export interface DockContext {
   key: ActiveWorkspaceKey;
   /** Includes the remote connection (possibly a password): memory only. */
   target: WorkspaceTarget;
+}
+
+/**
+ * The Track facts of that workspace, as the main window knows them. Only ever
+ * set in the dock window: it has no runtime of its own to ask (a Track list
+ * comes only from a live session's runtime), so it borrows the main window's
+ * answer and availability instead of reading as permanently offline.
+ */
+export interface DockTracks {
+  avail: 'ok' | 'old' | 'offline';
+  tracks: WorkspaceTracks;
 }
 
 let dockWindow = false;
@@ -78,6 +90,8 @@ export type DockToMain =
    *  (focus goes back to the main window), else it was abandoned. */
   | { t: 'pick_end'; done: boolean }
   | { t: 'terminals_changed'; workspaceId: string }
+  /** Ask the main window to re-list the Tracks (and one Track's detail). */
+  | { t: 'request_tracks'; trackId?: string }
   | { t: 'rect'; rect: DockWindowRect }
   /** Dock back in; the terminals have been detached. */
   | { t: 'returning' }

@@ -25,9 +25,10 @@ import type { AppStore } from '@/state/storeShape';
 import { selectActiveWorkspaceKey } from '@/state/workspaceDock/selectors';
 import { activeHostTarget } from '@/workspaceHost/target';
 import type { DockMode, DockPick, WorkspaceUiState } from '@/state/workspaceDock/uiState';
-import type { DockContext } from '@/state/workspaceDock/windowRole';
+import type { DockContext, DockTracks } from '@/state/workspaceDock/windowRole';
+import { selectTrackAvail, selectWorkspaceTracks } from '@/state/selectors/tracks';
 
-export const SECTIONS = ['workspace', 'look', 'dock', 'workspaceUi', 'pick'] as const;
+export const SECTIONS = ['workspace', 'look', 'dock', 'workspaceUi', 'pick', 'tracks'] as const;
 export type Section = (typeof SECTIONS)[number];
 export type SectionRevs = Record<Section, number>;
 
@@ -54,6 +55,9 @@ export interface DockSectionValues {
   };
   workspaceUi: Record<string, WorkspaceUiState>;
   pick: DockPick;
+  /** The Track list of the main window's workspace: the dock window has no
+   *  runtime of its own to ask for it. */
+  tracks: DockTracks;
 }
 
 export interface DockContextPayload extends DockSectionValues {
@@ -105,6 +109,9 @@ export function sectionValues(s: AppStore): DockSectionValues {
     },
     workspaceUi: s.workspaceUi,
     pick: s.dockPick,
+    // Details (listings, injected text) stay behind: the Explorer only needs
+    // names and states, and the payload is re-sent on every change.
+    tracks: { avail: selectTrackAvail(s), tracks: { ...selectWorkspaceTracks(s), details: {} } },
   };
 }
 
@@ -113,6 +120,12 @@ export function sectionValues(s: AppStore): DockSectionValues {
  *  window runs this on every store update while the dock is detached. */
 function signature(section: Section, v: DockSectionValues): unknown {
   if (section === 'workspaceUi') return v.workspaceUi;
+  // By value, without the details (they do not travel): two workspaces' lists
+  // can share an `at`, so a timestamp alone would miss a workspace switch.
+  if (section === 'tracks') {
+    const { avail, tracks } = v.tracks;
+    return JSON.stringify([avail, tracks.loaded, tracks.at, tracks.error, tracks.list]);
+  }
   return JSON.stringify(v[section]);
 }
 
@@ -121,7 +134,7 @@ export class ContextTracker {
   private epoch = 0;
   private nextCmd = 1;
   private cmds: DockCommand[] = [];
-  private readonly rev: SectionRevs = { workspace: 0, look: 0, dock: 0, workspaceUi: 0, pick: 0 };
+  private readonly rev: SectionRevs = { workspace: 0, look: 0, dock: 0, workspaceUi: 0, pick: 0, tracks: 0 };
   private baseline: Partial<Record<Section, unknown>> = {};
   private cmdBase = 0;
 
@@ -202,6 +215,8 @@ export function applyContext(
   }
   if (moved('dock')) Object.assign(patch, payload.dock);
   if (moved('workspaceUi')) patch.workspaceUi = payload.workspaceUi;
+  // A payload from an older main window has no `tracks`: leave it as it was.
+  if (moved('tracks') && payload.tracks !== undefined) patch.dockTracks = payload.tracks;
   if (moved('pick')) {
     patch.dockPick = payload.pick;
     // The choice is made in the Explorer's navigator (as `startDockPick` does).

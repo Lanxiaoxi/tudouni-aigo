@@ -24,7 +24,7 @@ import type { TicketStartMemory } from '@/ticket/view';
 import type { TaskWorkspaceRef } from '@/task/tasks';
 import type { DockMode, DockPane, DockPick, GitSelection, WorkspaceUiState } from './workspaceDock/uiState';
 import type { DockShortcut } from './workspaceDock/shortcuts';
-import type { DockContext, DockWindowRect } from './workspaceDock/windowRole';
+import type { DockContext, DockTracks, DockWindowRect } from './workspaceDock/windowRole';
 import type { TrackDialogState, TrackResult, WorkspaceTracks } from './tracksState';
 import type { TrackActionKind } from '@/protocol/types';
 
@@ -493,6 +493,9 @@ export interface AppStore {
   /** Only in the detached dock window: the workspace the main window is on.
    *  `null` everywhere else (and in the dock window while there is none). */
   dockContext: DockContext | null;
+  /** Only in the detached dock window: the main window's Track list and
+   *  availability for that workspace. `null` everywhere else. */
+  dockTracks: DockTracks | null;
   /**
    * The per-workspace UI state, keyed by `workspaceIdFor(root, remoteWorkspaceId)`
    * (§9.2). Persisted in its own record (`workspaceDock/persist.ts`). Read it

@@ -25,6 +25,7 @@ import { terminalHosts } from '@/components/dock/terminal/hostManager';
 import { attachWorkspaceFile, insertPathIntoComposer } from '@/components/dock/dockActions';
 import { followDetachedTerminals } from '@/components/dock/closeWorkspace';
 import { ContextTracker, dockOutcome } from './context';
+import { selectTrackAvail } from '@/state/selectors/tracks';
 
 /** How long the dock window gets to finish its close flow after being asked. */
 const CLOSE_DEADLINE_MS = 4000;
@@ -63,6 +64,9 @@ function contextInputs(s: AppStore): unknown[] {
     s.dockTermHeight,
     s.workspaceUi,
     s.dockPick,
+    // The dock window borrows the Track list and availability (it has no runtime).
+    s.tracks,
+    selectTrackAvail(s),
   ];
 }
 
@@ -226,6 +230,9 @@ export function installDockBridge(): void {
         // Suspended: bind if needed and reconcile only, which is what keeps
         // the counts (and the close confirmation) right.
         void followDetachedTerminals(msg.workspaceId).catch(() => undefined);
+        break;
+      case 'request_tracks':
+        useApp.getState().requestTracks(msg.trackId);
         break;
       case 'rect':
         useApp.getState().setDockWindowRect(msg.rect);

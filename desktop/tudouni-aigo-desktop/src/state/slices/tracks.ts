@@ -13,6 +13,7 @@ import type { StoreContext } from '../storeContext';
 import type { AppStore } from '../storeShape';
 import { persistPrefs } from '../prefs';
 import { waitForReady } from '../sessionRun';
+import { isDockWindow, sendToMain } from '../workspaceDock/windowRole';
 import type { TrackResult } from '../tracksState';
 import { selectDefaultTrackId } from '../selectors/tracks';
 import {
@@ -56,6 +57,12 @@ export function tracksSlice(
 
   return {
     requestTracks(detailId) {
+      // The detached dock window has no runtime: the main window asks, and the
+      // answer comes back with the next context push.
+      if (isDockWindow()) {
+        sendToMain({ t: 'request_tracks', ...(detailId !== undefined && detailId !== '' ? { trackId: detailId } : {}) });
+        return;
+      }
       const s = get();
       const a = trackAvailability(trackFactsOf(s), activeTrackWs(s), s.activeKey);
       if (a.kind !== 'ok') return;
