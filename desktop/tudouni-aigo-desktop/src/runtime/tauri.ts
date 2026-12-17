@@ -2238,6 +2238,31 @@ export async function uploadToWorkspace(
   return tauriInvoke<UploadOutcome[]>('workspace_upload', { workspaceId, targetDir, localPaths });
 }
 
+/** What became of one source of an in-workspace copy. `path` is set when it landed. */
+export interface CopyOutcome {
+  source: string;
+  /** Workspace-relative path of the new file or folder. */
+  path: string | null;
+  /** The name it landed under; a taken name comes back numbered. */
+  name: string | null;
+  files: number;
+  bytes: number;
+  /** Symbolic links (and other non-files) inside a folder, left out. */
+  skipped: number;
+  error: string | null;
+}
+
+/**
+ * Copy workspace files or folders (workspace-relative) into another folder of
+ * the **same** workspace, creating it when missing. Never replaces a taken name.
+ * Local copy or SFTP, decided by the Rust side from the workspace's host, the
+ * same trust rule as `uploadToWorkspace`.
+ */
+export async function copyInWorkspace(workspaceId: string, sources: string[], targetDir: string): Promise<CopyOutcome[]> {
+  if (!isHosted()) throw new Error('copying files needs the desktop application');
+  return tauriInvoke<CopyOutcome[]>('workspace_copy', { workspaceId, sources, targetDir });
+}
+
 /**
  * Download one file of a **remote** workspace: the Rust side opens the OS save
  * dialog (so the local destination is the person's choice, never a string from

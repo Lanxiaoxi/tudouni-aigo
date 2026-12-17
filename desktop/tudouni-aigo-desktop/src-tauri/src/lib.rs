@@ -299,6 +299,7 @@ pub fn run() {
             crate::workspace_host::host_list,
             crate::workspace_transfer::workspace_upload,
             crate::workspace_transfer::workspace_download,
+            crate::workspace_transfer::workspace_copy,
             // The detached Workspace Dock window (dock-detached-window.md §7).
             crate::dock_window::dock_window_open,
             crate::dock_window::dock_window_focus,

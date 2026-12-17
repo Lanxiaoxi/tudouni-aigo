@@ -995,6 +995,22 @@
   outline: none;
 }
 
+/* The item whose submenu is showing keeps the hover look while focus is in it. */
+.dock-menu-item.is-open {
+  background: var(--bg-muted);
+  color: var(--fg);
+}
+
+.dock-menu-item > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.dock-menu-caret {
+  flex: none;
+  color: var(--fg-muted);
+}
+
 .dock-menu-item:disabled {
   opacity: 0.4;
   cursor: not-allowed;

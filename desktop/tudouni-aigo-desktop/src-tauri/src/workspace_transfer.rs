@@ -344,9 +344,16 @@ fn copy_local(source: &Source, dest: &Path, dir: &str) -> Result<UploadedFile, S
 /// Stream one file onto the open channel under the first free name.
 fn upload_remote(sftp: &Sftp, root: &str, dir: &str, source: &Source) -> Result<UploadedFile, String> {
     let mut input = fs::File::open(&source.path).map_err(|e| format!("{} could not be read: {e}", source.name))?;
+    put_remote_new(sftp, root, dir, &source.name, &mut input)
+}
+
+/// Write `input` into `dir` on the far end under the first free name derived
+/// from `name`. Shared by the upload (a local file) and the in-workspace copy
+/// (a remote file streamed through this machine: SFTP has no server-side copy).
+fn put_remote_new(sftp: &Sftp, root: &str, dir: &str, name: &str, input: &mut dyn Read) -> Result<UploadedFile, String> {
     let mut counter = 1;
     loop {
-        let candidate = if counter == 1 { source.name.clone() } else { count_suffix(&source.name, counter) };
+        let candidate = if counter == 1 { name.to_string() } else { count_suffix(name, counter) };
         let relative = join_rel(dir, &candidate);
         let remote_path = resolve_remote_path(root, &relative)?;
         let remote = Path::new(&remote_path);
@@ -355,14 +362,14 @@ fn upload_remote(sftp: &Sftp, root: &str, dir: &str, source: &Source) -> Result<
         } else {
             match sftp.open_mode(remote, OpenFlags::WRITE | OpenFlags::EXCLUSIVE, 0o644, OpenType::File) {
                 Ok(mut output) => {
-                    let copied = copy_limited(&mut input, &mut output, MAX_UPLOAD_BYTES);
+                    let copied = copy_limited(input, &mut output, MAX_UPLOAD_BYTES);
                     drop(output);
                     return match copied {
                         Ok(bytes) => Ok(UploadedFile { path: relative, name: candidate, bytes }),
                         Err(e) => {
                             // A half file in the tree would look like the upload.
                             let _ = sftp.unlink(remote);
-                            Err(format!("{} stopped part way: {e}", source.name))
+                            Err(format!("{name} stopped part way: {e}"))
                         }
                     };
                 }
@@ -372,14 +379,14 @@ fn upload_remote(sftp: &Sftp, root: &str, dir: &str, source: &Source) -> Result<
             }
         }
         if counter > 10_000 {
-            return Err(format!("no free name was found for {}", source.name));
+            return Err(format!("no free name was found for {name}"));
         }
     }
 }
 
 /// Copy in chunks, refusing past `max` bytes against what actually arrives —
 /// a file that grows while it is read must not get past the ceiling.
-fn copy_limited<R: Read, W: Write>(input: &mut R, output: &mut W, max: u64) -> std::io::Result<u64> {
+fn copy_limited<R: Read + ?Sized, W: Write>(input: &mut R, output: &mut W, max: u64) -> std::io::Result<u64> {
     let mut chunk = vec![0u8; CHUNK];
     let mut total: u64 = 0;
     loop {
@@ -398,6 +405,375 @@ fn copy_limited<R: Read, W: Write>(input: &mut R, output: &mut W, max: u64) -> s
     }
     output.flush()?;
     Ok(total)
+}
+
+/* ============================================================
+   Copy inside the workspace
+   ============================================================ */
+
+/// A copy is a person's gesture on one tree row: a folder of a few thousand
+/// files is plausible, a whole `node_modules` is the gesture gone wrong. The
+/// byte ceiling is the upload's, applied to the whole source rather than per file.
+const MAX_COPY_FILES: u64 = 5_000;
+const MAX_COPY_BYTES: u64 = MAX_UPLOAD_BYTES;
+
+/// What became of one source of a copy. `path` is set when it landed.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CopyOutcome {
+    source: String,
+    /// Workspace-relative path of the new file or folder.
+    path: Option<String>,
+    /// The name it landed under (numbered when the first was taken).
+    name: Option<String>,
+    files: u64,
+    bytes: u64,
+    /// Symlinks inside a copied folder, left out (never followed: one could
+    /// point out of the workspace).
+    skipped: u64,
+    error: Option<String>,
+}
+
+impl CopyOutcome {
+    fn failed(source: &str, message: String) -> Self {
+        CopyOutcome { source: source.to_string(), path: None, name: None, files: 0, bytes: 0, skipped: 0, error: Some(message) }
+    }
+}
+
+/// Running totals for one source, so the ceiling holds across a whole tree.
+#[derive(Default)]
+struct Budget {
+    files: u64,
+    bytes: u64,
+    skipped: u64,
+}
+
+impl Budget {
+    fn take(&mut self, bytes: u64) -> Result<(), String> {
+        self.files += 1;
+        self.bytes += bytes;
+        if self.files > MAX_COPY_FILES {
+            return Err(format!("the folder holds more than {MAX_COPY_FILES} files, too many to copy at once"));
+        }
+        if self.bytes > MAX_COPY_BYTES {
+            return Err(format!("the copy is over the {MAX_COPY_BYTES} byte ceiling"));
+        }
+        Ok(())
+    }
+}
+
+/// Copy workspace files or folders (workspace-relative) into `target_dir` of
+/// the same workspace, creating `target_dir` when it is missing. A taken name
+/// is never replaced, the upload's rule. Used by "Add to Track" in the Explorer.
+#[tauri::command]
+pub(crate) async fn workspace_copy(
+    app: AppHandle,
+    workspace_id: String,
+    sources: Vec<String>,
+    target_dir: String,
+) -> Result<Vec<CopyOutcome>, String> {
+    tauri::async_runtime::spawn_blocking(move || copy_blocking(&app, &workspace_id, &sources, &target_dir))
+        .await
+        .map_err(|error| format!("the copy task failed: {error}"))?
+}
+
+fn copy_blocking(app: &AppHandle, workspace_id: &str, sources: &[String], target_dir: &str) -> Result<Vec<CopyOutcome>, String> {
+    if sources.is_empty() {
+        return Ok(Vec::new());
+    }
+    let dir = clean_relative_dir(target_dir)?;
+    let target = transfer_target_of(app, workspace_id)?;
+    match &target.ssh {
+        None => {
+            let root = Path::new(&target.root)
+                .canonicalize()
+                .map_err(|e| format!("the workspace {} could not be resolved: {e}", target.root))?;
+            let dest = ensure_local_dir(&root, &dir)?;
+            Ok(sources.iter().map(|s| local_copy_one(&root, s, &dest, &dir)).collect())
+        }
+        Some(ssh) => {
+            let session = crate::ssh_backend::dial_session(ssh)?;
+            let sftp = session.sftp().map_err(|e| format!("could not start an SFTP session: {e}"))?;
+            ensure_remote_dir(&sftp, &target.root, &dir)?;
+            Ok(sources.iter().map(|s| remote_copy_one(&sftp, &target.root, s, &dir)).collect())
+        }
+    }
+}
+
+/// Whether the folder `dir` is `src` or inside it — a copy there would read
+/// what it writes.
+fn is_same_or_under(dir: &str, src: &str) -> bool {
+    dir == src || dir.starts_with(&format!("{src}/"))
+}
+
+/// Check one source's text and return it in the tree form plus its last name.
+fn clean_source(raw: &str, dir: &str) -> Result<(String, String), String> {
+    let rel = clean_relative_dir(raw)?;
+    if rel.is_empty() {
+        return Err("the workspace root cannot be copied".to_string());
+    }
+    let name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+    if is_same_or_under(dir, &rel) {
+        return Err(format!("{rel} cannot be copied into itself"));
+    }
+    Ok((rel, name))
+}
+
+/// `dir` under `root`, made when missing, and required to resolve under the root.
+fn ensure_local_dir(root: &Path, dir: &str) -> Result<PathBuf, String> {
+    let mut joined = root.to_path_buf();
+    for segment in dir.split('/').filter(|s| !s.is_empty()) {
+        joined.push(segment);
+    }
+    fs::create_dir_all(&joined).map_err(|e| format!("could not create {}: {e}", display_dir(dir)))?;
+    local_target_dir(root, dir)
+}
+
+fn local_copy_one(root: &Path, raw: &str, dest: &Path, dir: &str) -> CopyOutcome {
+    let (rel, name) = match clean_source(raw, dir) {
+        Ok(v) => v,
+        Err(message) => return CopyOutcome::failed(raw, message),
+    };
+    let mut src = root.to_path_buf();
+    for segment in rel.split('/') {
+        src.push(segment);
+    }
+    let meta = match fs::symlink_metadata(&src) {
+        Ok(meta) => meta,
+        Err(e) => return CopyOutcome::failed(raw, format!("{rel} could not be read: {e}")),
+    };
+    if meta.file_type().is_symlink() {
+        return CopyOutcome::failed(raw, format!("{rel} is a symbolic link and is not copied"));
+    }
+    // A folder on the way may itself be a link out of the workspace.
+    match src.canonicalize() {
+        Ok(real) if real.starts_with(root) => {}
+        _ => return CopyOutcome::failed(raw, format!("{rel} is outside the workspace")),
+    }
+    if meta.is_file() {
+        let source = Source { path: src, name };
+        return match copy_local(&source, dest, dir) {
+            Ok(file) => CopyOutcome {
+                source: raw.to_string(),
+                path: Some(file.path),
+                name: Some(file.name),
+                files: 1,
+                bytes: file.bytes,
+                skipped: 0,
+                error: None,
+            },
+            Err(message) => CopyOutcome::failed(raw, message),
+        };
+    }
+    if !meta.is_dir() {
+        return CopyOutcome::failed(raw, format!("{name} is not a regular file"));
+    }
+    let candidate = match create_free_local_dir(dest, &name) {
+        Ok(candidate) => candidate,
+        Err(message) => return CopyOutcome::failed(raw, message),
+    };
+    let new_dir = dest.join(&candidate);
+    let mut budget = Budget::default();
+    match copy_tree_local(&src, &new_dir, &mut budget) {
+        Ok(()) => CopyOutcome {
+            source: raw.to_string(),
+            path: Some(join_rel(dir, &candidate)),
+            name: Some(candidate),
+            files: budget.files,
+            bytes: budget.bytes,
+            skipped: budget.skipped,
+            error: None,
+        },
+        Err(message) => {
+            // Half a folder would look like the copy.
+            let _ = fs::remove_dir_all(&new_dir);
+            CopyOutcome::failed(raw, message)
+        }
+    }
+}
+
+/// Create `dest/<name>` under the first free name; `create_dir` is the check
+/// and the create in one call.
+fn create_free_local_dir(dest: &Path, name: &str) -> Result<String, String> {
+    for counter in 1..=10_000 {
+        let candidate = if counter == 1 { name.to_string() } else { count_suffix(name, counter) };
+        match fs::create_dir(dest.join(&candidate)) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("could not create {candidate}: {e}")),
+        }
+    }
+    Err(format!("no free name was found for {name}"))
+}
+
+fn copy_tree_local(src: &Path, dst: &Path, budget: &mut Budget) -> Result<(), String> {
+    let entries = fs::read_dir(src).map_err(|e| format!("{} could not be listed: {e}", src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{} could not be listed: {e}", src.display()))?;
+        // `file_type` does not follow a link, which is the point.
+        let kind = entry.file_type().map_err(|e| format!("{} could not be read: {e}", entry.path().display()))?;
+        let to = dst.join(entry.file_name());
+        if kind.is_symlink() {
+            budget.skipped += 1;
+        } else if kind.is_dir() {
+            fs::create_dir(&to).map_err(|e| format!("could not create {}: {e}", to.display()))?;
+            copy_tree_local(&entry.path(), &to, budget)?;
+        } else if kind.is_file() {
+            let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            budget.take(len)?;
+            fs::copy(entry.path(), &to).map_err(|e| format!("{} could not be copied: {e}", entry.path().display()))?;
+        } else {
+            budget.skipped += 1;
+        }
+    }
+    Ok(())
+}
+
+/// `dir` under the remote root, each missing level made.
+fn ensure_remote_dir(sftp: &Sftp, root: &str, dir: &str) -> Result<(), String> {
+    let mut walked = String::new();
+    for segment in dir.split('/').filter(|s| !s.is_empty()) {
+        walked = join_rel(&walked, segment);
+        let abs = resolve_remote_path(root, &walked)?;
+        match sftp.stat(Path::new(&abs)) {
+            Ok(stat) if stat.is_dir() => continue,
+            Ok(_) => return Err(format!("{walked} is not a folder")),
+            Err(_) => sftp
+                .mkdir(Path::new(&abs), 0o755)
+                .map_err(|e| format!("could not create {walked} on the remote host: {e}"))?,
+        }
+    }
+    remote_dir_abs(root, dir).map(|_| ())
+}
+
+fn remote_copy_one(sftp: &Sftp, root: &str, raw: &str, dir: &str) -> CopyOutcome {
+    let (rel, name) = match clean_source(raw, dir) {
+        Ok(v) => v,
+        Err(message) => return CopyOutcome::failed(raw, message),
+    };
+    let src_abs = match resolve_remote_path(root, &rel) {
+        Ok(p) => p,
+        Err(message) => return CopyOutcome::failed(raw, message),
+    };
+    let stat = match sftp.lstat(Path::new(&src_abs)) {
+        Ok(stat) => stat,
+        Err(e) => return CopyOutcome::failed(raw, format!("{rel} could not be read on the remote host: {e}")),
+    };
+    if stat.file_type().is_symlink() {
+        return CopyOutcome::failed(raw, format!("{rel} is a symbolic link and is not copied"));
+    }
+    if stat.is_file() {
+        let result = sftp
+            .open(Path::new(&src_abs))
+            .map_err(|e| format!("{rel} could not be read on the remote host: {e}"))
+            .and_then(|mut input| put_remote_new(sftp, root, dir, &name, &mut input));
+        return match result {
+            Ok(file) => CopyOutcome {
+                source: raw.to_string(),
+                path: Some(file.path),
+                name: Some(file.name),
+                files: 1,
+                bytes: file.bytes,
+                skipped: 0,
+                error: None,
+            },
+            Err(message) => CopyOutcome::failed(raw, message),
+        };
+    }
+    if !stat.is_dir() {
+        return CopyOutcome::failed(raw, format!("{name} is not a regular file"));
+    }
+    let (candidate, new_abs) = match create_free_remote_dir(sftp, root, dir, &name) {
+        Ok(v) => v,
+        Err(message) => return CopyOutcome::failed(raw, message),
+    };
+    let mut budget = Budget::default();
+    match copy_tree_remote(sftp, &src_abs, &new_abs, &mut budget) {
+        Ok(()) => CopyOutcome {
+            source: raw.to_string(),
+            path: Some(join_rel(dir, &candidate)),
+            name: Some(candidate),
+            files: budget.files,
+            bytes: budget.bytes,
+            skipped: budget.skipped,
+            error: None,
+        },
+        Err(message) => {
+            remove_remote_all(sftp, &new_abs);
+            CopyOutcome::failed(raw, message)
+        }
+    }
+}
+
+fn create_free_remote_dir(sftp: &Sftp, root: &str, dir: &str, name: &str) -> Result<(String, String), String> {
+    for counter in 1..=10_000 {
+        let candidate = if counter == 1 { name.to_string() } else { count_suffix(name, counter) };
+        let abs = resolve_remote_path(root, &join_rel(dir, &candidate))?;
+        if sftp.lstat(Path::new(&abs)).is_ok() {
+            continue;
+        }
+        match sftp.mkdir(Path::new(&abs), 0o755) {
+            Ok(()) => return Ok((candidate, abs)),
+            // Lost a race for the name.
+            Err(_) if sftp.lstat(Path::new(&abs)).is_ok() => continue,
+            Err(e) => return Err(format!("could not create {candidate} on the remote host: {e}")),
+        }
+    }
+    Err(format!("no free name was found for {name}"))
+}
+
+/// The bare name of one `readdir` entry: ssh2 hands back the directory joined
+/// with it, using this machine's separator.
+fn entry_name(path: &Path) -> Option<String> {
+    path.file_name().map(|n| n.to_string_lossy().to_string()).filter(|n| n != "." && n != "..")
+}
+
+fn copy_tree_remote(sftp: &Sftp, src: &str, dst: &str, budget: &mut Budget) -> Result<(), String> {
+    let entries = sftp
+        .readdir(Path::new(src))
+        .map_err(|e| format!("{src} could not be listed on the remote host: {e}"))?;
+    for (path, stat) in entries {
+        let Some(name) = entry_name(&path) else { continue };
+        let from = format!("{src}/{name}");
+        let to = format!("{dst}/{name}");
+        let kind = stat.file_type();
+        if kind.is_symlink() {
+            budget.skipped += 1;
+        } else if kind.is_dir() {
+            sftp.mkdir(Path::new(&to), 0o755)
+                .map_err(|e| format!("could not create {to} on the remote host: {e}"))?;
+            copy_tree_remote(sftp, &from, &to, budget)?;
+        } else if kind.is_file() {
+            budget.take(stat.size.unwrap_or(0))?;
+            let mut input = sftp
+                .open(Path::new(&from))
+                .map_err(|e| format!("{from} could not be read on the remote host: {e}"))?;
+            let mut output = sftp
+                .open_mode(Path::new(&to), OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUSIVE, 0o644, OpenType::File)
+                .map_err(|e| format!("could not create {to} on the remote host: {e}"))?;
+            copy_limited(&mut input, &mut output, MAX_COPY_BYTES).map_err(|e| format!("{from} stopped part way: {e}"))?;
+        } else {
+            budget.skipped += 1;
+        }
+    }
+    Ok(())
+}
+
+/// Best-effort removal of a half-made copy on the far end.
+fn remove_remote_all(sftp: &Sftp, path: &str) {
+    let Ok(stat) = sftp.lstat(Path::new(path)) else { return };
+    if stat.is_dir() && !stat.file_type().is_symlink() {
+        if let Ok(entries) = sftp.readdir(Path::new(path)) {
+            for (child, _) in entries {
+                if let Some(name) = entry_name(&child) {
+                    remove_remote_all(sftp, &format!("{path}/{name}"));
+                }
+            }
+        }
+        let _ = sftp.rmdir(Path::new(path));
+    } else {
+        let _ = sftp.unlink(Path::new(path));
+    }
 }
 
 /* ============================================================
@@ -519,6 +895,49 @@ mod tests {
         assert!(local_target_dir(&root, "missing").is_err());
         assert!(local_target_dir(&root, "").is_ok(), "the root itself is a target");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_local_folder_copy_is_recursive_numbered_and_makes_the_target() {
+        let root = temp_dir("copy-tree");
+        fs::create_dir_all(root.join("docs/sub")).unwrap();
+        fs::write(root.join("docs/a.md"), b"a").unwrap();
+        fs::write(root.join("docs/sub/b.md"), b"bb").unwrap();
+        let root = root.canonicalize().unwrap();
+
+        let target = ".tudouni/tracks/t/files";
+        let dest = ensure_local_dir(&root, target).unwrap();
+        let first = local_copy_one(&root, "docs", &dest, target);
+        assert_eq!(first.error, None);
+        assert_eq!(first.path.as_deref(), Some(".tudouni/tracks/t/files/docs"));
+        assert_eq!((first.files, first.bytes), (2, 3));
+        assert_eq!(fs::read(root.join(".tudouni/tracks/t/files/docs/sub/b.md")).unwrap(), b"bb");
+
+        let second = local_copy_one(&root, "docs", &dest, target);
+        assert_eq!(second.name.as_deref(), Some("docs-2"));
+
+        let file = local_copy_one(&root, "docs/a.md", &dest, target);
+        assert_eq!(file.path.as_deref(), Some(".tudouni/tracks/t/files/a.md"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_copy_into_itself_or_out_of_the_workspace_is_refused() {
+        assert!(clean_source("docs", "docs/x").is_err());
+        assert!(clean_source("docs", "docs").is_err());
+        assert!(clean_source("", "x").is_err());
+        assert!(clean_source("../etc", "x").is_err());
+        assert!(clean_source("docs", "docs2").is_ok());
+    }
+
+    #[test]
+    fn the_copy_budget_stops_at_the_file_count() {
+        let mut budget = Budget::default();
+        for _ in 0..MAX_COPY_FILES {
+            budget.take(0).unwrap();
+        }
+        assert!(budget.take(0).is_err());
     }
 
     #[test]

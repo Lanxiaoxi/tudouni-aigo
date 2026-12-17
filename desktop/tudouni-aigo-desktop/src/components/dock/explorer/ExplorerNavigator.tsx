@@ -11,6 +11,7 @@ import {
   FilePlus,
   FolderPlus,
   GitCompare,
+  Layers,
   Paperclip,
   Pencil,
   RefreshCw,
@@ -22,7 +23,16 @@ import {
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import { Tip, EmptyState } from '@/components/ui/kit';
-import { downloadFromWorkspace, isHosted, openFilePath, revealLocalFile, uploadToWorkspace } from '@/runtime/tauri';
+import {
+  copyInWorkspace,
+  downloadFromWorkspace,
+  isHosted,
+  openFilePath,
+  revealLocalFile,
+  uploadToWorkspace,
+} from '@/runtime/tauri';
+import { selectTrackAvail, selectWorkspaceTracks } from '@/state/selectors/tracks';
+import { trackDirPath } from '@/track/model';
 import { copyText } from '@/utils/clipboard';
 import { useWorkspaceUi } from '@/state/workspaceDock/selectors';
 import { ancestorsOf } from '@/state/workspaceDock/dataCache';
@@ -249,6 +259,80 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
     }
   }
 
+  /* ---------------- add to a Track (a copy, never a reference) ---------------- */
+  const tracks = useApp(selectWorkspaceTracks);
+  const trackAvail = useApp(selectTrackAvail);
+  const requestTracks = useApp((s) => s.requestTracks);
+  // The list is asked for once the workspace speaks Track, so the menu has names.
+  useEffect(() => {
+    if (trackAvail === 'ok' && !tracks.loaded) requestTracks();
+  }, [trackAvail, tracks.loaded, requestTracks]);
+
+  async function copyToTrack(path: string, trackId: string, title: string, section: 'context' | 'files') {
+    // Track roots are `.tudouni/tracks/<id>`; `trackDirPath` refuses anything else,
+    // so a bad id in the list can never become a write outside the Track.
+    const dir = trackDirPath(`.tudouni/tracks/${trackId}`, section);
+    if (dir === null) return;
+    setTransfer({ kind: 'busy', text: t('dock.explorer.track.copying', { name: path, track: title }) });
+    try {
+      const [outcome] = await copyInWorkspace(id, [path], dir);
+      if (outcome === undefined || outcome.error !== null || outcome.path === null) {
+        setTransfer({ kind: 'error', text: t('dock.explorer.track.failed', { reason: outcome?.error ?? '' }) });
+      } else {
+        const where = `${section}/${outcome.name ?? ''}`;
+        setTransfer({
+          kind: 'done',
+          text:
+            outcome.skipped > 0
+              ? t('dock.explorer.track.copiedSkipped', { track: title, path: where, n: outcome.files, skipped: outcome.skipped })
+              : t('dock.explorer.track.copied', { track: title, path: where, n: outcome.files }),
+        });
+      }
+    } catch (err) {
+      setTransfer({ kind: 'error', text: t('dock.explorer.track.failed', { reason: messageOf(err) }) });
+    }
+    // The Track's counts and budget come from the runtime; the tree shows `.tudouni`
+    // only with hidden files on, and refreshes it if it is open.
+    requestTracks(trackId);
+    void cache?.ensureDir(dir, true);
+  }
+
+  function trackMenu(row: EntryRow): MenuItem | null {
+    if (trackAvail !== 'ok' || !isHosted()) return null;
+    // Copying a Track's own file into a Track is a move inside `.tudouni`, not this gesture.
+    if (row.path === '.tudouni' || row.path.startsWith('.tudouni/')) return null;
+    const open = tracks.list.filter((tr) => tr.broken === '' && tr.status !== 'archived');
+    const children: MenuItem[] =
+      open.length === 0
+        ? [{ id: 'track-none', label: t('dock.explorer.track.none'), disabled: true, onSelect: () => undefined }]
+        : open.map((tr) => ({
+            id: `track-${tr.id}`,
+            label: tr.title,
+            children: [
+              {
+                id: 'context',
+                label: t('dock.explorer.track.toContext'),
+                title: t('dock.explorer.track.toContextHint'),
+                onSelect: () => void copyToTrack(row.path, tr.id, tr.title, 'context'),
+              },
+              {
+                id: 'files',
+                label: t('dock.explorer.track.toFiles'),
+                title: t('dock.explorer.track.toFilesHint'),
+                onSelect: () => void copyToTrack(row.path, tr.id, tr.title, 'files'),
+              },
+            ],
+            onSelect: () => undefined,
+          }));
+    return {
+      id: 'addToTrack',
+      label: t('dock.explorer.menu.addToTrack'),
+      icon: <Layers size={13} />,
+      children,
+      onSelect: () => undefined,
+    };
+  }
+
   async function downloadRow(path: string) {
     setTransfer({ kind: 'busy', text: t('dock.explorer.transfer.downloading', { name: path }) });
     try {
@@ -463,6 +547,8 @@ export function ExplorerNav({ workspace, capabilities, columns }: DockModuleProp
         onSelect: () => attachWorkspaceFile(row.path),
       });
     }
+    const toTrack = trackMenu(row);
+    if (toTrack !== null) out.push(toTrack);
     out.push({
       id: 'terminal',
       label: t('dock.explorer.menu.terminal'),
