@@ -6,6 +6,8 @@ export interface MenuItem {
   id: string;
   label: string;
   icon?: ReactNode;
+  /** A short muted note at the row's end (e.g. "Default"). */
+  detail?: string;
   /** Ignored when `children` is set: such an item only opens its submenu. */
   onSelect: () => void;
   disabled?: boolean;
@@ -207,7 +209,10 @@ function MenuPanel({ at, label, items, onClose, onBack, autoFocus }: MenuPanelPr
                 }}
               >
                 {item.icon}
-                <span>{item.label}</span>
+                <span className="dock-menu-label">{item.label}</span>
+                {item.detail !== undefined && item.detail !== '' ? (
+                  <span className="dock-menu-item-detail">{item.detail}</span>
+                ) : null}
                 {hasSub ? <ChevronRight size={12} className="dock-menu-caret" aria-hidden="true" /> : null}
               </button>
             </Fragment>

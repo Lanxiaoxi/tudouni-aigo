@@ -1009,7 +1009,9 @@
   color: var(--fg);
 }
 
-.dock-menu-item > span {
+/* Only the label grows. A bare `> span` also caught span icons (the Track
+   status dot), stretching an 8px dot into a long oval. */
+.dock-menu-label {
   flex: 1;
   min-width: 0;
 }
