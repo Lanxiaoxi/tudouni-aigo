@@ -53,6 +53,7 @@ import {
 import { describeTrackFailure, useMemberCounts, useTrackedRows, useTrackHost, useWorkspaceTracks } from './useTracks';
 import { TrackStatusDot, trackStatusKey } from './parts';
 import { useAnchoredMenu } from './RailTracks';
+import { registerTrackDrop } from './trackDrop';
 import type { MenuItem } from '@/components/dock/ContextMenu';
 
 function codeOf(err: unknown): string | null {
@@ -173,27 +174,54 @@ export function TrackView() {
     void useApp.getState().newSession(id);
   }
 
-  async function upload() {
-    if (!detail || host.workspaceId === null) return;
-    const dir = trackDirPath(detail.root, 'files');
+  // Copy local files into a Track folder (`files`, `context`, or a folder below
+  // one of them). The picker button and an OS drop both land here.
+  async function uploadInto(dirRel: string, paths: string[]) {
+    if (!detail || host.workspaceId === null || paths.length === 0) return;
+    const dir = trackDirPath(detail.root, dirRel);
     if (dir === null) return;
-    const picked = await chooseAttachmentFiles();
-    if (picked.length === 0) return;
-    setNote({ tone: 'info', text: t('dock.explorer.transfer.uploading', { n: picked.length, dir: 'files' }) });
+    setNote({ tone: 'info', text: t('dock.explorer.transfer.uploading', { n: paths.length, dir: dirRel }) });
     try {
-      const outcomes = await uploadToWorkspace(host.workspaceId, dir, picked);
+      const outcomes = await uploadToWorkspace(host.workspaceId, dir, paths);
       const landed = outcomes.filter((o) => o.file !== null).length;
       const failed = outcomes.find((o) => o.error !== null);
       setNote(
         failed !== undefined && landed < outcomes.length
           ? { tone: 'error', text: t('dock.explorer.transfer.uploadPartial', { ok: landed, total: outcomes.length, reason: failed.error ?? '' }) }
-          : { tone: 'info', text: t('dock.explorer.transfer.uploaded', { n: landed, dir: 'files' }) },
+          : { tone: 'info', text: t('dock.explorer.transfer.uploaded', { n: landed, dir: dirRel }) },
       );
     } catch (err) {
       setNote({ tone: 'error', text: t('dock.explorer.transfer.uploadFailed', { reason: messageOf(err) }) });
     }
     refresh();
   }
+
+  async function upload() {
+    const picked = await chooseAttachmentFiles();
+    await uploadInto('files', picked);
+  }
+
+  // OS drop onto either tree. Registered once per mount; the ref keeps the
+  // handler reading the current detail / host without re-registering, which
+  // would race a drop in flight.
+  const canDrop = host.canWrite && writable && host.workspaceId !== null && detail !== undefined;
+  const [dropDir, setDropDir] = useState<string | null>(null);
+  const dropLive = useRef({ canDrop, uploadInto });
+  dropLive.current = { canDrop, uploadInto };
+  useEffect(
+    () =>
+      registerTrackDrop({
+        hover(target) {
+          const dir = target !== null && dropLive.current.canDrop ? target.dir : null;
+          setDropDir((current) => (current === dir ? current : dir));
+        },
+        drop(target, paths) {
+          setDropDir(null);
+          if (dropLive.current.canDrop) void dropLive.current.uploadInto(target.dir, paths);
+        },
+      }),
+    [],
+  );
 
   async function submitEntry(action: EntryAction, name: string) {
     const client = host.client as TrackFileClient | undefined;
@@ -343,6 +371,8 @@ export function TrackView() {
             onEdit={editFile}
             canWrite={host.canWrite && writable}
             onEntry={setEntry}
+            droppable={canDrop}
+            dropDir={dropDir}
           />
           <TrackSectionTree
             title={t('track.res.title')}
@@ -357,6 +387,8 @@ export function TrackView() {
             canWrite={host.canWrite && writable}
             onEntry={setEntry}
             onUpload={writable ? () => void upload() : undefined}
+            droppable={canDrop}
+            dropDir={dropDir}
           />
           <div className="trk-preview">
             {/* The injected text borrows the preview pane rather than growing the
@@ -544,6 +576,8 @@ function TrackSectionTree({
   canWrite,
   onEntry,
   onUpload,
+  droppable,
+  dropDir,
 }: {
   title: string;
   hint: string;
@@ -558,6 +592,10 @@ function TrackSectionTree({
   canWrite: boolean;
   onEntry: (action: EntryAction) => void;
   onUpload?: () => void;
+  /** Whether an OS drop may land in this tree (see `trackDrop.ts`). */
+  droppable: boolean;
+  /** The Track-relative folder an OS drag is over right now, if any. */
+  dropDir: string | null;
 }) {
   const t = useT();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -605,8 +643,10 @@ function TrackSectionTree({
       return (
         <div key={node.path}>
           <div
-            className={`trk-row${selected === node.path ? ' is-selected' : ''}`}
+            className={`trk-row${selected === node.path ? ' is-selected' : ''}${isDir && dropDir === node.path ? ' is-drop-target' : ''}`}
             style={{ paddingLeft: 6 + depth * 14 }}
+            data-track-path={node.path}
+            data-track-kind={node.kind}
             onContextMenu={(e) => rowMenu(e, node)}
           >
             <button
@@ -662,7 +702,10 @@ function TrackSectionTree({
     });
 
   return (
-    <div className="trk-tree">
+    <div
+      className={`trk-tree${dropDir === section ? ' is-drop-root' : ''}`}
+      data-track-drop={droppable ? section : undefined}
+    >
       <div className="trk-tree-head">
         <div>
           <span className="trk-card-title">{title}</span>

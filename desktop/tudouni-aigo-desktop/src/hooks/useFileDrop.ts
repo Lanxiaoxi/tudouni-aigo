@@ -3,6 +3,7 @@ import { activeRuntime, useApp } from '@/state/store';
 import { partitionDrop } from '@/runtime/dragdrop';
 import { isHosted } from '@/runtime/tauri';
 import { clearExplorerHover, explorerDropAt } from '@/components/dock/explorer/explorerDrop';
+import { clearTrackHover, trackDropAt } from '@/components/track/trackDrop';
 
 /**
  * OS drag-and-drop, wired to the draft.
@@ -74,16 +75,26 @@ export function useFileDrop(): void {
           // going into the sentence. Anywhere else, the composer as before.
           if (payload.type === 'leave') {
             clearExplorerHover();
+            clearTrackHover();
             s.setDragging(false);
             return;
           }
           const onTree = explorerDropAt(payload.position);
+          // A Track view's file trees take a drop the same way: copied into
+          // the Track folder under the pointer.
+          const onTrack = onTree === null ? trackDropAt(payload.position) : null;
           if (payload.type === 'enter' || payload.type === 'over') {
             if (onTree !== null) {
+              clearTrackHover();
               onTree.handler.hover(onTree.target);
+              s.setDragging(false);
+            } else if (onTrack !== null) {
+              clearExplorerHover();
+              onTrack.handler.hover(onTrack.target);
               s.setDragging(false);
             } else {
               clearExplorerHover();
+              clearTrackHover();
               s.setDragging(true);
             }
             return;
@@ -91,11 +102,16 @@ export function useFileDrop(): void {
 
           // `drop`
           clearExplorerHover();
+          clearTrackHover();
           s.setDragging(false);
           const paths = payload.paths ?? [];
           if (paths.length === 0) return;
           if (onTree !== null) {
             onTree.handler.drop(onTree.target, paths);
+            return;
+          }
+          if (onTrack !== null) {
+            onTrack.handler.drop(onTrack.target, paths);
             return;
           }
 

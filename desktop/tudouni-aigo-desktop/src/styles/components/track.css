@@ -330,6 +330,18 @@
   padding-bottom: var(--space-1);
 }
 
+/* An OS drag over a tree's blank space or head: the drop lands in the section root. */
+.trk-tree.is-drop-root {
+  outline: 1px dashed var(--accent-border);
+  outline-offset: -2px;
+}
+
+/* An OS drag over a folder row (or a file inside it): the drop lands in that folder. */
+.trk-row.is-drop-target {
+  background: var(--lb-selected);
+  color: var(--accent-text);
+}
+
 .trk-tree-head {
   display: flex;
   align-items: center;
