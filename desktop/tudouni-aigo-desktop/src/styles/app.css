@@ -876,14 +876,6 @@
   color: var(--fg-secondary);
 }
 
-.statusbar .st-path {
-  max-width: 22ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--font-mono);
-  color: var(--fg-muted);
-}
-
 .st-attention {
   color: var(--warning-text);
 }
@@ -986,13 +978,7 @@
 
 /* 状态栏右半「从右往左砍」：越靠右的元素挂越严的断点。
    阈值按实际占宽定，不是拍脑袋 —— 整簇约 730px，加上左半约 250px，
-   1200px 以上放得下全部，之后从最右开始依次让位。 */
-@media (max-width: 1200px) {
-  .hide-b1200 {
-    display: none !important;
-  }
-}
-
+   1120px 以上放得下全部，之后从最右开始依次让位。 */
 @media (max-width: 1120px) {
   .hide-b1120 {
     display: none !important;

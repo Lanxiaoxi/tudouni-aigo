@@ -5,7 +5,6 @@ import {
   Bot,
   CircleSlash,
   Cpu,
-  FolderOpen,
   Gauge,
   HardDrive,
   Layers,
@@ -36,7 +35,6 @@ import { formatBytes, formatCpu, formatDuration, formatPercent, formatTokens } f
 import type { Phase } from '@/runtime/adapt';
 import type { QuietMode } from '@/state/store';
 import {
-  AuditPanel,
   ContextPanel,
   SubagentsPanel,
   TimingPanel,
@@ -49,10 +47,12 @@ import { PanelBody, PanelRow, PanelShell, PopoverSurface, usePanelSurface } from
  * Left: phase + what is happening (or how the last turn settled) + the
  * conversation's cumulative steps.
  * Right, in order: autopilot → quiet → **terminals badge** → jobs badge →
- * subagent badge → context usage → token rate → cache hit rate → turn elapsed
- * → audit log path. Narrow windows cut from the right, so the rightmost elements carry the
- * tightest breakpoints — including the terminals badge, which is the fourth from
- * the right and therefore the fourth to go.
+ * subagent badge → context usage → token rate → cache hit rate → turn elapsed.
+ * Narrow windows cut from the right, so the rightmost elements carry the
+ * tightest breakpoints — including the terminals badge, which is the third from
+ * the right and therefore the third to go. The audit log file's name used to sit
+ * rightmost of all; it was dropped — the workspace button in the top bar and
+ * `/audit` both open the same panel.
  *
  * The terminals badge is next to `quiet` on purpose, which is where it was asked
  * for: both answer "what is running in this session", and the two are the only
@@ -206,7 +206,6 @@ export function StatusBar() {
   const subagentUncollected = (snap?.subagentsDone ?? []).filter(
     (row) => row.state === 'uncollected',
   ).length;
-  const audit = session?.auditPath ?? '';
 
   return (
     <footer className="statusbar">
@@ -501,22 +500,6 @@ export function StatusBar() {
           >
             <Layers size={11} />
             <span className="st-metric">{formatDuration(turnMs)}</span>
-          </button>
-        </StatusPopover>
-
-        {/* Audit log: the file name only; the full path is in the tooltip and
-            in the /audit panel. */}
-        <StatusPopover
-          label={audit || undefined}
-          content={<AuditPanel />}
-        >
-          <button
-            type="button"
-            className="st-toggle hide-b1200"
-            disabled={!audit}
-          >
-            <FolderOpen size={11} />
-            <span className="st-path">{audit ? audit.split(/[\\/]/).pop() : '—'}</span>
           </button>
         </StatusPopover>
       </div>
