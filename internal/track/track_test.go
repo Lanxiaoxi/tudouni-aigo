@@ -26,6 +26,7 @@ func mustCreate(t *testing.T, store *Store, title string) Track {
 	dir, _ := store.Dir(created.ID)
 	old := time.Now().Add(-time.Minute)
 	_ = os.Chtimes(filepath.Join(dir, MetaFile), old, old)
+	_ = os.Chtimes(filepath.Join(dir, ContextDir, DefaultContextFile), old, old)
 	return created
 }
 
@@ -104,6 +105,9 @@ func TestCreateMakesTheLayoutAndLoadsBack(t *testing.T) {
 			t.Errorf("%s was not created: %v", sub, err)
 		}
 	}
+	if info, err := os.Stat(filepath.Join(dir, ContextDir, DefaultContextFile)); err != nil || info.Size() != 0 {
+		t.Errorf("the default context file is missing or not empty: %v", err)
+	}
 	loaded, err := store.Load(created.ID)
 	if err != nil || loaded != created {
 		t.Fatalf("Load = %+v, %v; want %+v", loaded, err, created)
@@ -137,6 +141,9 @@ func TestCreateFallsBackWhenTheStagingRenameIsRefused(t *testing.T) {
 		if info, err := os.Stat(filepath.Join(dir, sub)); err != nil || !info.IsDir() {
 			t.Errorf("%s was not created: %v", sub, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ContextDir, DefaultContextFile)); err != nil {
+		t.Errorf("the default context file is missing: %v", err)
 	}
 	items, _ := os.ReadDir(store.TracksDir())
 	for _, item := range items {

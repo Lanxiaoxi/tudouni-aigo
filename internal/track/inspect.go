@@ -449,8 +449,9 @@ func build(track Track, ctx []entry, ctxTrunc bool, res []entry, resTrunc bool) 
 			track.Title, primary.zh, ins.Budget.Used, InjectionTokenBudget, ins.Root)
 		return ins
 	}
-	for index := range textIndexes {
-		ins.Context[index].Injected = true
+	for index, text := range textIndexes {
+		// renderBody leaves an empty file out, so it is not reported as injected.
+		ins.Context[index].Injected = strings.TrimSpace(texts[text].body) != ""
 	}
 	ins.Text = body
 	return ins
@@ -467,11 +468,18 @@ func renderBody(track Track, texts []textFile, resources []ResourceFile, context
 	fmt.Fprintf(&b, "Track 根目录：%s/\n\n", root)
 
 	b.WriteString("### 下列是该 Track 相关的上下文文件\n\n")
-	if len(texts) == 0 {
-		b.WriteString("（还没有上下文文件）\n\n")
-	}
+	// An empty file (such as the default background.md nobody has written in yet)
+	// says nothing, so it costs no heading.
+	written := 0
 	for _, file := range texts {
+		if strings.TrimSpace(file.body) == "" {
+			continue
+		}
 		fmt.Fprintf(&b, "#### %s\n%s\n\n", file.path, file.body)
+		written++
+	}
+	if written == 0 {
+		b.WriteString("（还没有上下文文件）\n\n")
 	}
 
 	// The files that were left out are named, with the way out. Without this the

@@ -7,7 +7,7 @@
 ```
 <workspace>/.tudouni/tracks/<id>/
   track.json   {"schema":1,"id","title","status","created_at_ms","updated_at_ms","archived_at_ms"?}
-  context/     递归注入的文本文件
+  context/     递归注入的文本文件；Create 时放一个空的 background.md（背景信息）（空文件不出标题、不算 injected）
   files/       只列清单
 
 <workspace>/.tudouni/tracks/.locks/<id>.lock   生命周期写锁（跨进程，OS 文件锁）

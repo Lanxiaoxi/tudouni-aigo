@@ -225,6 +225,9 @@ func (s *Store) Create(title string, now time.Time) (Track, error) {
 			os.Mkdir(filepath.Join(stage, FilesDir), 0o755),
 		)
 		if failure == nil {
+			failure = writeDefaultContext(stage)
+		}
+		if failure == nil {
 			failure = writeTrack(stage, track)
 		}
 		if failure != nil {
@@ -261,9 +264,27 @@ func createInPlace(final string, track Track) error {
 			os.Mkdir(filepath.Join(final, FilesDir), 0o755),
 		)
 	}
+	if failure == nil {
+		failure = writeDefaultContext(final)
+	}
 	if failure != nil {
 		os.RemoveAll(final)
 		return failure
+	}
+	return nil
+}
+
+// writeDefaultContext seeds context/ with one empty file. Nearly every Track
+// starts with the user creating a background file by hand, so it is there already;
+// an empty file injects nothing (renderBody skips it).
+func writeDefaultContext(dir string) error {
+	path := filepath.Join(dir, ContextDir, DefaultContextFile)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return newError(CodeIO, "could not create %s/%s: %v", ContextDir, DefaultContextFile, err)
+	}
+	if err := file.Close(); err != nil {
+		return newError(CodeIO, "could not create %s/%s: %v", ContextDir, DefaultContextFile, err)
 	}
 	return nil
 }

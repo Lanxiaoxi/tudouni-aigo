@@ -60,6 +60,9 @@ const (
 	MetaFile = "track.json"
 	// ContextDir holds the files injected into every request.
 	ContextDir = "context"
+	// DefaultContextFile is the empty file Create puts in ContextDir: the place
+	// for the Track's background, the facts every session under it starts from.
+	DefaultContextFile = "background.md"
 	// FilesDir holds the files that are only listed.
 	FilesDir = "files"
 	// SchemaVersion is what track.json's `schema` must say.

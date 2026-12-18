@@ -41,6 +41,7 @@ func newTrack(t *testing.T, store *track.Store, title string) track.Track {
 	dir, _ := store.Dir(created.ID)
 	old := time.Now().Add(-time.Minute)
 	_ = os.Chtimes(filepath.Join(dir, track.MetaFile), old, old)
+	_ = os.Chtimes(filepath.Join(dir, track.ContextDir, track.DefaultContextFile), old, old)
 	return created
 }
 
@@ -500,7 +501,7 @@ func TestTrackListDetailAndBrokenRows(t *testing.T) {
 	}
 
 	body = r.TrackList(created.ID)
-	if detail, _ := body["detail"].(map[string]any); detail["injection_text"] == "" || detail["context_file_count"] != 1 {
+	if detail, _ := body["detail"].(map[string]any); detail["injection_text"] == "" || detail["context_file_count"] != 2 { // a.md + the default background.md
 		t.Errorf("detail = %v", body["detail"])
 	}
 	body = r.TrackList("tr-brokn-abcdef")

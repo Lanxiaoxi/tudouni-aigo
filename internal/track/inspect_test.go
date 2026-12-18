@@ -64,6 +64,28 @@ func TestAnEmptyContextSaysSoAndAnEmptyFilesFolderIsOmitted(t *testing.T) {
 	}
 }
 
+// A new Track comes with an empty context/background.md; until someone writes in
+// it, it adds no heading and is not reported as injected.
+func TestTheDefaultBackgroundFileIsSilentUntilWritten(t *testing.T) {
+	inj, store := newInjector(t)
+	created := mustCreate(t, store, "t")
+	ins, err := inj.Inspect(created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ins.Context) != 1 || ins.Context[0].Path != "context/"+DefaultContextFile || ins.Context[0].Injected {
+		t.Fatalf("context = %+v", ins.Context)
+	}
+	if strings.Contains(ins.Text, "#### context/") || !strings.Contains(ins.Text, "（还没有上下文文件）") {
+		t.Errorf("an empty background file showed up:\n%s", ins.Text)
+	}
+	writeFile(t, store, created.ID, "context/"+DefaultContextFile, "BACKGROUND-BODY")
+	ins, _ = inj.Inspect(created.ID)
+	if !strings.Contains(ins.Text, "#### context/background.md\nBACKGROUND-BODY") || !ins.Context[0].Injected {
+		t.Errorf("the written background file was not injected:\n%s", ins.Text)
+	}
+}
+
 func TestANonTextContextFileIsNotInjectedAndIsReported(t *testing.T) {
 	inj, store := newInjector(t)
 	created := mustCreate(t, store, "t")
@@ -308,8 +330,13 @@ func TestPausedTracksStillInjectAndArchivedOnesAreOneLine(t *testing.T) {
 	}
 	// The detail view of an archived Track still lists the files, uninjected.
 	ins, _ := inj.Inspect(created.ID)
-	if len(ins.Context) != 1 || ins.Context[0].Injected {
+	if len(ins.Context) != 2 { // a.md + the default background.md
 		t.Errorf("archived detail = %+v", ins.Context)
+	}
+	for _, f := range ins.Context {
+		if f.Injected {
+			t.Errorf("archived detail injects %s", f.Path)
+		}
 	}
 
 	_, _ = store.Apply(created.ID, ActionReopen, time.Now())
@@ -375,7 +402,7 @@ func TestDetailWireHasTheContractShape(t *testing.T) {
 	if wire["root"] != ".tudouni/tracks/"+created.ID {
 		t.Errorf("root = %v", wire["root"])
 	}
-	if wire["context_file_count"] != 1 || wire["resource_file_count"] != 1 || wire["broken"] != "" {
+	if wire["context_file_count"] != 2 /* a.md + the default background.md */ || wire["resource_file_count"] != 1 || wire["broken"] != "" {
 		t.Errorf("summary = %v", wire)
 	}
 	budget := wire["budget"].(map[string]any)
