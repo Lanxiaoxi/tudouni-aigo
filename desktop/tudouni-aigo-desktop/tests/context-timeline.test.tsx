@@ -66,6 +66,36 @@ test('a compaction is flagged on the next request, once', () => {
   assert.deepEqual(tl.points[2].flags, []);
 });
 
+test('a skill load or unload is flagged on the next request; no-op actions are not', () => {
+  const skill = (action: string, status = 'ok'): LooseEvent => ({
+    kind: 'tool_result',
+    run_id: 'r1',
+    step: 1,
+    tool: 'load_skill',
+    status,
+    skill_action: action,
+  });
+  const tl = fold([
+    call(1, 1000, [['messages', 1000]]),
+    skill('load'),
+    call(2, 1500, [['messages', 1000], ['note', 500]]),
+    skill('already'),
+    skill('full'),
+    skill('unknown'),
+    skill('catalog'),
+    skill('load', 'error'),
+    call(3, 1500, [['messages', 1000], ['note', 500]]),
+    skill('unload'),
+    call(4, 1000, [['messages', 1000]]),
+  ]);
+  assert.deepEqual(tl.points[1].flags, ['skill']);
+  assert.deepEqual(tl.points[2].flags, []);
+  assert.deepEqual(tl.points[3].flags, ['skill']);
+  // An ordinary tool result leaves the timeline untouched, by identity.
+  const ordinary: LooseEvent = { kind: 'tool_result', run_id: 'r1', step: 1, tool: 'read_file', status: 'ok' };
+  assert.equal(reduceTimeline(tl, ordinary), tl);
+});
+
 test('a model switch is read off the records', () => {
   const tl = fold([call(1, 1000, [['messages', 1000]]), call(2, 1100, [['messages', 1100]], { model: 'm2' })]);
   assert.deepEqual(tl.points[1].flags, ['model']);

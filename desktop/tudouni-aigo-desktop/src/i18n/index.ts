@@ -2236,6 +2236,7 @@ export const en = {
   'inblock.timeline.flag.compacted': 'Compacted before this request',
   'inblock.timeline.flag.degraded': 'Degraded before this request',
   'inblock.timeline.flag.model': 'Model switched',
+  'inblock.timeline.flag.skill': 'Skill loaded or unloaded before this request',
   'inblock.before': 'Before',
   'inblock.after': 'After',
   'inblock.folded': 'Folded',

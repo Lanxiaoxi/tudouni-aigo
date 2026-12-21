@@ -298,6 +298,7 @@ export const zhPart4: Record<string, string> = {
   'inblock.timeline.flag.compacted': '此请求前发生了压缩',
   'inblock.timeline.flag.degraded': '此请求前发生了降级',
   'inblock.timeline.flag.model': '切换了模型',
+  'inblock.timeline.flag.skill': '此请求前加载或卸载了技能',
   'inblock.before': '之前',
   'inblock.after': '之后',
   'inblock.folded': '已折叠',

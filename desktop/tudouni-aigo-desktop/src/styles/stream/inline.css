@@ -226,6 +226,7 @@
 .ctx-tl-flag.is-compacted { background: var(--ctx-summary); }
 .ctx-tl-flag.is-degraded { background: var(--warning); }
 .ctx-tl-flag.is-model { background: var(--info); }
+.ctx-tl-flag.is-skill { background: var(--ctx-note); }
 
 .ctx-delta-rows {
   list-style: none;

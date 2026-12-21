@@ -482,6 +482,7 @@ const FLAG_LABEL: Record<TimelineFlag, TKey> = {
   compacted: 'inblock.timeline.flag.compacted',
   degraded: 'inblock.timeline.flag.degraded',
   model: 'inblock.timeline.flag.model',
+  skill: 'inblock.timeline.flag.skill',
 };
 
 /**

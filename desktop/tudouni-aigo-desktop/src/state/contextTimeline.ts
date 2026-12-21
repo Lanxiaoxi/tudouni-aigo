@@ -19,7 +19,20 @@
 import type { ContextPart } from '@/protocol/types';
 import type { LooseEvent } from '@/state/entries';
 
-export type TimelineFlag = 'compacted' | 'degraded' | 'model';
+export type TimelineFlag = 'compacted' | 'degraded' | 'model' | 'skill';
+
+/**
+ * The `skill_action` values that change what the next request carries. The
+ * load_skill tool passes them through on its `tool_result` record
+ * (`internal/tools/builtin/skills.go`); `already`, `full`, `unknown` and
+ * `catalog` change nothing and are not flags.
+ */
+const SKILL_CHANGES: ReadonlySet<string> = new Set(['load', 'unload']);
+
+function addPending(timeline: ContextTimeline, flag: TimelineFlag): ContextTimeline {
+  if (timeline.pending.includes(flag)) return timeline;
+  return { ...timeline, pending: [...timeline.pending, flag] };
+}
 
 export interface TimelinePoint {
   runId: string;
@@ -66,9 +79,17 @@ export function reduceTimeline(timeline: ContextTimeline, ev: LooseEvent): Conte
   if (ev.child === true) return timeline;
 
   if (ev.kind === 'context_compacted' || ev.kind === 'context_degraded') {
-    const flag: TimelineFlag = ev.kind === 'context_compacted' ? 'compacted' : 'degraded';
-    if (timeline.pending.includes(flag)) return timeline;
-    return { ...timeline, pending: [...timeline.pending, flag] };
+    return addPending(timeline, ev.kind === 'context_compacted' ? 'compacted' : 'degraded');
+  }
+
+  // A skill loaded or unloaded: its body enters (or leaves) the trailing note
+  // from the next request on, so the flag goes on that request's column.
+  if (ev.kind === 'tool_result') {
+    const action = ev.skill_action;
+    if (ev.status === 'ok' && typeof action === 'string' && SKILL_CHANGES.has(action)) {
+      return addPending(timeline, 'skill');
+    }
+    return timeline;
   }
 
   if (ev.kind !== 'model_call' || ev.status !== 'ok') return timeline;
