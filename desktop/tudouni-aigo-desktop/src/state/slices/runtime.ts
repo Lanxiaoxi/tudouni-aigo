@@ -874,6 +874,21 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
               });
               break;
             }
+            case 'context_items': {
+              // A new listing replaces the old one and drops the fetched bodies:
+              // row ids are positions in one request's view, so a body fetched
+              // for `msg:12` before a turn may describe a different message now.
+              patch(key, { contextItems: msg, contextItemBodies: {} });
+              break;
+            }
+            case 'context_item': {
+              const rowId = typeof msg.row_id === 'string' ? msg.row_id : '';
+              if (rowId === '') break;
+              patchWith(key, (current) => ({
+                contextItemBodies: { ...current.contextItemBodies, [rowId]: msg },
+              }));
+              break;
+            }
             case 'probe_effort': {
               // The answer is a **replacement**, not a merge — the codeintel
               // rule — and it is filed beside the session for the same reason:

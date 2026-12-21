@@ -24,6 +24,7 @@ import { ConfigPanel } from './ConfigPanel';
 import { TaskPanel } from './TaskPanel';
 import { SubagentPresetsPanel } from './SubagentPresetsPanel';
 import { HooksPanel } from './HooksPanel';
+import { ContextBrowserPanel } from './ContextBrowserPanel';
 
 /**
  * §5 Panel host.
@@ -103,7 +104,8 @@ export function PanelHost() {
             panel === 'hooks' ||
             panel === 'learn' ||
             panel === 'usage' ||
-            panel === 'settings'
+            panel === 'settings' ||
+            panel === 'contextBrowser'
               ? ' dialog-wide'
               : ''
           }${panel !== null && WORKBENCH_PANELS.has(panel) ? ' wb-panel' : ''}${
@@ -137,6 +139,7 @@ export function PanelHost() {
           {panel === 'subagents' ? <SubagentsPanel /> : null}
           {panel === 'audit' ? <AuditPanel /> : null}
           {panel === 'context' ? <ContextPanel /> : null}
+          {panel === 'contextBrowser' ? <ContextBrowserPanel /> : null}
           {panel === 'timing' ? <TimingPanel /> : null}
           {panel === 'settings' ? <SettingsPanel /> : null}
           {panel === 'config' ? <ConfigPanel /> : null}

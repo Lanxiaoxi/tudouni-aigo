@@ -1578,6 +1578,12 @@ export interface AppStore {
    */
   enterContextView(): void;
   leaveContextView(): void;
+  /** Ask the active session for the request row by row (`context_inspect`,
+   *  protocol 26). The answer lands in `contextItems`. */
+  requestContextItems(): void;
+  /** Ask for one row's body (`context_item_read`). The answer lands in
+   *  `contextItemBodies[rowId]`; a body already fetched is not asked again. */
+  readContextItem(rowId: string): void;
   /**
    * Ask the active session's child for a fresh `ui(status)`. The breakdown
    * is one turn's, and the turn that just ended is the one a person opens the

@@ -52,6 +52,8 @@ export function createSessionBucket(
     status: null,
     context: null,
     contextMsg: null,
+    contextItems: null,
+    contextItemBodies: {},
     compaction: null,
     tools: [],
     toolRegistry: [],

@@ -35,7 +35,7 @@ function routeSessionMeta(
   return via ?? holders[0] ?? s.activeKey;
 }
 
-export function modalsSlice(ctx: StoreContext): Pick<AppStore, 'answerPermission' | 'answerQuestion' | 'minimizeQuestion' | 'restoreQuestion' | 'requestSessionList' | 'resolveRuntimeBuild' | 'deleteSession' | 'archiveSession' | 'starSession' | 'renameSession' | 'forkSession' | 'setAutopilot' | 'chooseModel' | 'chooseEffort' | 'setThinking' | 'requestBlock' | 'refreshContext' | 'enterContextView' | 'leaveContextView' | 'refreshStatus' | 'requestMcp' | 'requestSkills' | 'goalAction' | 'refreshState' | 'stopSubagent' | 'requestMemory' | 'memoryAction' | 'requestHooks' | 'saveHooks' | 'requestCodeIntel' | 'codeIntelAction' | 'requestUsage' | 'requestProbeEffort'> {
+export function modalsSlice(ctx: StoreContext): Pick<AppStore, 'answerPermission' | 'answerQuestion' | 'minimizeQuestion' | 'restoreQuestion' | 'requestSessionList' | 'resolveRuntimeBuild' | 'deleteSession' | 'archiveSession' | 'starSession' | 'renameSession' | 'forkSession' | 'setAutopilot' | 'chooseModel' | 'chooseEffort' | 'setThinking' | 'requestBlock' | 'refreshContext' | 'enterContextView' | 'leaveContextView' | 'requestContextItems' | 'readContextItem' | 'refreshStatus' | 'requestMcp' | 'requestSkills' | 'goalAction' | 'refreshState' | 'stopSubagent' | 'requestMemory' | 'memoryAction' | 'requestHooks' | 'saveHooks' | 'requestCodeIntel' | 'codeIntelAction' | 'requestUsage' | 'requestProbeEffort'> {
   const { set, get, patch, patchWith, markSavedSessionsPending } = ctx;
   return {
     answerPermission(decision) {
@@ -351,6 +351,19 @@ export function modalsSlice(ctx: StoreContext): Pick<AppStore, 'answerPermission
 
     enterContextView() {
       set((state) => ({ contextPanels: state.contextPanels + 1 }));
+    },
+
+    requestContextItems() {
+      const key = get().activeKey;
+      if (key === null) return;
+      sendTo(key, { v: 1, t: 'context_inspect' });
+    },
+
+    readContextItem(rowId) {
+      const key = get().activeKey;
+      if (key === null || rowId === '') return;
+      if (get().sessions[key]?.contextItemBodies[rowId] !== undefined) return;
+      sendTo(key, { v: 1, t: 'context_item_read', row_id: rowId });
     },
 
     leaveContextView() {

@@ -237,6 +237,138 @@
   gap: var(--space-1) var(--space-3);
 }
 
+/* ---------------- the expanded context panel ---------------- */
+
+.ctxb-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+}
+
+.ctxb-section + .ctxb-section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-4);
+}
+
+.ctxb-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ctxb-h {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.ctxb-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ctxb-toolbar .tk-chips {
+  flex-wrap: wrap;
+}
+
+.ctxb-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.ctxb-row + .ctxb-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Fixed numeric columns, the same reason `.ctx-row` gives: the numbers are
+   what is compared down the list. */
+.ctxb-row-head {
+  display: grid;
+  grid-template-columns: 12px 10px 7em minmax(0, 1fr) auto auto 5em 3.6em;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--row-h-compact);
+  padding: 0 var(--space-2);
+  text-align: left;
+  background: transparent;
+}
+
+.ctxb-row-head:hover {
+  background: var(--bg-muted);
+}
+
+.ctxb-chev {
+  color: var(--fg-faint);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.ctxb-row.is-open .ctxb-chev {
+  transform: rotate(90deg);
+}
+
+.ctxb-role {
+  font-size: var(--text-compact);
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctxb-preview {
+  font-size: var(--text-compact);
+  color: var(--fg-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctxb-level {
+  font-size: var(--text-compact);
+  color: var(--fg-faint);
+}
+
+.ctxb-tok,
+.ctxb-pct {
+  font-size: var(--text-compact);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ctxb-tok { color: var(--fg-secondary); }
+.ctxb-pct { color: var(--fg-muted); }
+
+.ctxb-body {
+  padding: 0 var(--space-3) var(--space-3) calc(var(--space-3) + 22px);
+}
+
+.ctxb-facts {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+/* A row body is prose as often as code (a user message, a summary), so it
+   wraps; the file viewer it borrows from does not. */
+.ctxb-pre,
+.ctxb-diff {
+  max-height: 40vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ctxb-diff-line.is-add { color: var(--success-text); background: var(--success-subtle); }
+.ctxb-diff-line.is-del { color: var(--destructive-text); background: var(--destructive-subtle); }
+.ctxb-diff-line.is-same { color: var(--fg-muted); }
+
 .ctx-delta-rows > li {
   display: inline-flex;
   align-items: center;

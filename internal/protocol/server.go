@@ -542,6 +542,9 @@ func (s *Server) Dispatch(message map[string]any) bool {
 		payload["kind"] = UIContext
 		s.Send(payload)
 
+	case InContextInspect, InContextItemRead:
+		s.handleContextBrowser(TypeOf(message), message)
+
 	case InSkills:
 		runtime := s.current()
 		if runtime == nil {

@@ -160,7 +160,7 @@
       "t": {"type": "string", "const": "ui"},
       "kind": {
         "type": "string",
-        "enum": ["run_finished", "state", "status", "tools", "mcp", "skills", "compacted", "context", "files", "file_read", "file_search", "terminals", "terminal_created", "terminal_output", "terminal_exit", "memory", "hooks", "codeintel", "usage", "probe_effort", "suggestions", "ticket_report", "ticket_turn_end", "ticket_note", "track"],
+        "enum": ["run_finished", "state", "status", "tools", "mcp", "skills", "compacted", "context", "files", "file_read", "file_search", "terminals", "terminal_created", "terminal_output", "terminal_exit", "memory", "hooks", "codeintel", "usage", "probe_effort", "suggestions", "ticket_report", "ticket_turn_end", "ticket_note", "track", "context_items", "context_item"],
         "doc": "run_finished = 这一轮的正文（answer + run_id）；state = 面板数据快照（todos/skills/skill_catalog/jobs/mcp/agents_md/messages/steps/model/**terminals**）；status = `/status` 要的那一屏（回答入站的 status）；tools = `/tools` 的清单（回答入站的 tools）；mcp = `/mcp` 的清单（回答入站的 mcp）；skills = `/skills` 的清单（回答入站的 skills：`skills` 是这个会话**能加载**的全量目录，`active` 才是**已加载**的名字 —— 两者不能混，详见 `skills` 那条）；compacted = `/compact` 那一次的结果（回答入站的 compact，字段 `compaction`）；context = `/context` 那一屏（回答入站的 context，字段 `context`）；files = 一层目录的清单（回答入站的 `file_list`）；file_read = 一个文件的读取结果（回答入站的 `file_read`）；terminals = 这个 workspace 的全量 Terminal 清单（回答入站的 `terminal_list`，也是 `terminal_create` **失败**时的回答）；terminal_created = `terminal_create` 成功，带新建的那一条；terminal_output = 终端输出的**异步增量**（没有对应的入站消息 —— 它是对 `terminal_input` 那一次写的后续，而不是它的答案）；terminal_exit = shell 结束（自己退的或被杀的，靠 `reason` 分）；codeintel = 工作区代码索引面板（回答入站的 `codeintel_action`，也承载构建进度的推送）；usage = 跨工作区用量总账的汇总（回答入站的 `usage_stats`，字段 `usage`）。这些 kind 都不进审计 —— 终端输出尤其不能：它是无限流，写进审计等于把日志变成第二个终端。"
       },
       "answer": {
@@ -389,6 +389,42 @@
           "**不要**拿它和\"这次请求没有内容\"混为一谈。",
           "（schema 早先在这里列过 `updated_at`：`contextPayload()` 从来不发这个键，已删。）"
         ]
+      },
+      "rows": {
+        "type": "array",
+        "doc": [
+          "**只有 kind=context_items 有**（protocol 26，回答入站的 `context_inspect`）。这次请求**按 payload 顺序**逐行列出：",
+          "`[{row_id, part, role, tokens, preview, artifact_id?, artifact_type?, source?, level?, pinned?, chars?}]`。",
+          "`part` 与 `context.parts` 同一闭集（多一个 `tools`）；`role` 是 `system` / `user` / `assistant` / `tool` / `artifact` / `tools`。",
+          "工具消息和它指向的 Artifact 正文**合成一行**；没有任何消息指向的 Artifact 单独一行（`role=artifact`）。",
+          "**各行之和恒等于同一条消息里的 `estimated_tokens`**。`row_id` 只在历史不变时有效（`msg:<n>` 是这次请求视图里的位置）——一轮跑完前端要重列。"
+        ]
+      },
+      "estimated_tokens": {
+        "type": "integer",
+        "nullable": true,
+        "doc": "**只有 kind=context_items 有**（protocol 26）。和 `rows` 同一次遍历算出的总估算；没有上下文管理层时是 null。"
+      },
+      "window": {
+        "type": "integer",
+        "nullable": true,
+        "doc": "**只有 kind=context_items 有**（protocol 26）。当前模型的窗口；目录里没写时是 null（不给百分比）。"
+      },
+      "note_before": {
+        "type": "string",
+        "doc": "**只有 kind=context_items 有**（protocol 26）。尾注最近一次变化**之前**的样子（空串 = 之前没有尾注，或还没有发过请求）。"
+      },
+      "note_after": {
+        "type": "string",
+        "doc": "**只有 kind=context_items 有**（protocol 26）。尾注现在的样子（下一次请求会带的那份）。前端拿这两格逐行 diff。"
+      },
+      "row_id": {
+        "type": "string",
+        "doc": "**kind=context_item 有，拒绝的 context_items/context_item 也可能带**（protocol 26）。这是哪一行，原样回给前端以便和请求对上。"
+      },
+      "body": {
+        "type": "string",
+        "doc": "**只有 kind=context_item 有**（protocol 26，回答入站的 `context_item_read`）。这一行**按当前级别渲染后**的正文——模型看到的那份，不是磁盘上的原文件。`ContextItemBodyLimit` 个字符封顶，`truncated` / `chars` 说明是否截过、原本多长。拒绝时没有这一格，只有 `problem`。"
       },
       "path": {
         "type": "string",

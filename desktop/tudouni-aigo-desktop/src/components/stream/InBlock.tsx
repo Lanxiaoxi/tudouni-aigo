@@ -464,9 +464,14 @@ const PART_LABEL: Record<string, TKey> = {
   tools: 'inblock.part.tools',
 };
 
-function partLabel(key: string, t: Translate): string {
+export function partLabel(key: string, t: Translate): string {
   const label = PART_LABEL[key];
   return label === undefined ? key : t(label);
+}
+
+/** A part's swatch colour; an unknown key gets the faint tone. */
+export function partTone(key: string): string {
+  return PART_TONE[key] ?? 'var(--fg-faint)';
 }
 
 function formatSigned(value: number, digits = 0): string {

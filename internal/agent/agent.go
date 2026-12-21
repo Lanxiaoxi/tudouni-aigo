@@ -400,6 +400,13 @@ type Agent struct {
 	// computed from. It is rebuilt when the ledger moves and extended when messages
 	// are appended; see cache.go for what a key miss would cost.
 	cache payloadCache
+
+	// The trailing note as the last two distinct requests carried it, for the
+	// context browser's diff (see NoteChange). Guarded because the browser reads
+	// it from the protocol goroutine while a turn writes it.
+	noteMu       sync.Mutex
+	sentNote     string
+	previousNote string
 }
 
 // recoverFromFatal offers a fatal error to the configured hook, once per turn.

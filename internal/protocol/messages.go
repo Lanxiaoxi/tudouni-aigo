@@ -238,7 +238,14 @@ const VERSION = 1
 // whose verb happened but whose detail could not be read afterwards answers with
 // `changed` and a null `detail`, never `error`. Additive: a runtime below 25 sends
 // no `request_id`, and a front end falls back to its old matching for it.
-const PROTOCOL = 25
+//
+// 26 adds the context browser: `context_inspect` answers with `ui(context_items)`
+// (the request row by row, in payload order, rows adding up to
+// `estimated_tokens`, plus the trailing note's last change as `note_before` /
+// `note_after`), and `context_item_read` answers with `ui(context_item)` (one
+// row's body as the request sends it, capped). Additive: a front end hides the
+// browser below 26.
+const PROTOCOL = 26
 
 // Message keys used by every envelope.
 const (
@@ -280,6 +287,10 @@ const (
 	InMCP          = "mcp"
 	InCompact      = "compact"
 	InContext      = "context"
+	// InContextInspect asks for the request row by row (the context browser);
+	// InContextItemRead asks for one row's body by `row_id`. Protocol 26.
+	InContextInspect  = "context_inspect"
+	InContextItemRead = "context_item_read"
 	InSkills       = "skills"
 	InGoal         = "goal"
 	InRefreshState = "refresh_state"
@@ -405,6 +416,12 @@ const (
 	UITools       = "tools"
 	UIMCP         = "mcp"
 	UIContext     = "context"
+	// UIContextItems answers `context_inspect`, UIContextItem answers
+	// `context_item_read`. A refusal of either carries `problem` beside the
+	// envelope rather than arriving as a notice: the browser is a panel over the
+	// transcript, and a notice would be printed behind it.
+	UIContextItems = "context_items"
+	UIContextItem  = "context_item"
 	UISkills      = "skills"
 	UICompacted   = "compacted"
 	UIRunFinished = "run_finished"
@@ -652,6 +669,9 @@ var RequiredKeys = map[string][]string{
 	InMCP:                {"v", "t", "action"},
 	InCompact:            {"v", "t"},
 	InContext:            {"v", "t"},
+	InContextInspect:     {"v", "t"},
+	// The row id is required: there is no sensible default for "read which row".
+	InContextItemRead: {"v", "t", "row_id"},
 	InGoal:               {"v", "t", "action"},
 	InRefreshState:       {"v", "t"},
 	InShutdown:           {"v", "t"},

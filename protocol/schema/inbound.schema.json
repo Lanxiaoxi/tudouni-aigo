@@ -345,6 +345,32 @@
     },
     "required": ["v", "t"]
   },
+  "context_inspect": {
+    "summary": "上下文浏览器（protocol 26）：请 runtime 把这次请求逐行列出来（出站的 `ui` / `kind=context_items`）。",
+    "doc": [
+      "按 payload 顺序：系统提示词、历史消息（工具消息并上它的 Artifact 正文）、没有消息指向的 Artifact、尾注、工具定义。",
+      "各行之和等于答案里的 `estimated_tokens`。答案还带尾注最近一次变化的前后两份（`note_before` / `note_after`）。",
+      "**只读**：它不改任何级别、不固定、不驱逐。拒绝时答案带 `problem`，不发 notice。"
+    ],
+    "fields": {
+      "v": {"type": "integer", "const": 1},
+      "t": {"type": "string", "const": "context_inspect"}
+    },
+    "required": ["v", "t"]
+  },
+  "context_item_read": {
+    "summary": "上下文浏览器（protocol 26）：读一行的正文（出站的 `ui` / `kind=context_item`）。",
+    "doc": [
+      "正文是这一行**按当前级别渲染后**、这次请求实际发送的那份，有长度上限。",
+      "`row_id` 来自最近一次 `context_inspect`；历史变了之后可能不再有效，那时答案带 `problem`。"
+    ],
+    "fields": {
+      "v": {"type": "integer", "const": 1},
+      "t": {"type": "string", "const": "context_item_read"},
+      "row_id": {"type": "string", "doc": "要读哪一行，`context_items.rows[].row_id` 原样带回。**必须给**。"}
+    },
+    "required": ["v", "t", "row_id"]
+  },
 "mcp": {
   "summary": "看/改 MCP server 的挂载情况（TUI 与 CLI 的 `/mcp`）。答案是出站的 `ui` / `kind=mcp`（一份**全量**清单）。",
   "doc": [

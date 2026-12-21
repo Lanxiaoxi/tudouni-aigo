@@ -10,6 +10,7 @@
 import { type CodeIntelSnapshot, type HooksSnapshot, type MemoryConfig, type MemorySnapshot, type ModelAlias, type PermissionRequestMsg, type PermissionScope, type ProbeEffortSnapshot, type QuestionRequestMsg, type SkillCatalogRow, type SshRow, type TicketBindAttachment, type UiContextMsg } from '@/protocol/types';
 import { type CallUsage, type Entry, type NoteEntry } from '@/state/entries';
 import type { ContextTimeline } from '@/state/contextTimeline';
+import type { UiContextItemMsg, UiContextItemsMsg } from '@/protocol/types';
 import { type SessionTrack, type VmCompaction, type VmContext, type VmInitTool, type VmMcp, type VmModel, type VmSessionListItem, type VmSkill, type VmState, type VmStatus, type VmTool } from '@/runtime/adapt';
 import { type Annotation, type AttachedFile, type LongPaste, type PastedImage, type PendingFile, type PendingImage } from '@/runtime/paste';
 import { type InstallStage, type RemoteConfigStatus } from '@/runtime/tauri';
@@ -94,7 +95,12 @@ export type PanelKind =
    * for the same reason Config is — it edits `~/.tudouni/config.json`, which is
    * read when a session starts, so it opens with no session at all. Distinct
    * from `subagents`, which is the live list of running delegations. */
-  | 'subagentPresets';
+  | 'subagentPresets'
+  /* The context panel's expanded form: the timeline and breakdown at full
+   * width, the request listed row by row with bodies on demand, and the
+   * trailing note's last change as a line diff. Reached from the expand button
+   * on the small context panel (status bar popover / dialog). */
+  | 'contextBrowser';
 
 /* `ssh` sits with the workspace-capability blocks (jobs, mcp): it is about
  * things running in the workspace, not about this turn's conversation. */
@@ -758,6 +764,13 @@ export interface SessionRuntime {
   /** The raw `ui(context)` payload. The context panel renders this; the
    *  transcript block is the same message's other home. */
   contextMsg: UiContextMsg | null;
+  /** The context browser's last `ui(context_items)` (protocol 26), or null
+   *  before it has been asked. A refusal is kept too: its `problem` is what the
+   *  browser says instead of a list. */
+  contextItems: UiContextItemsMsg | null;
+  /** Row bodies fetched on demand, by `row_id`. Cleared when a new listing
+   *  lands: row ids are positions in one request's view and go stale with it. */
+  contextItemBodies: Record<string, UiContextItemMsg>;
   compaction: VmCompaction | null;
   tools: VmTool[];
   /**

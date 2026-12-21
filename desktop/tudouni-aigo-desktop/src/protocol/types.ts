@@ -1582,6 +1582,49 @@ export interface UiContextMsg {
   context?: ContextFeature;
 }
 
+/** One row of the request as the context browser lists it (protocol 26). */
+export interface ContextRowWire {
+  row_id: string;
+  /** The breakdown bucket — the same keys `ContextPart.key` uses, plus `tools`. */
+  part: string;
+  /** `system` / `user` / `assistant` / `tool` / `artifact` / `tools`. */
+  role: string;
+  tokens: number;
+  preview: string;
+  artifact_id?: string;
+  artifact_type?: string;
+  source?: string;
+  level?: string;
+  pinned?: boolean;
+  chars?: number;
+}
+
+/** `ui(context_items)`: the answer to `context_inspect`. Rows are in payload
+ *  order and add up to `estimated_tokens`. A refusal carries `problem` only. */
+export interface UiContextItemsMsg {
+  v: number;
+  t: 'ui';
+  kind: 'context_items';
+  rows?: ContextRowWire[];
+  estimated_tokens?: number | null;
+  window?: number | null;
+  note_before?: string;
+  note_after?: string;
+  problem?: string;
+}
+
+/** `ui(context_item)`: one row's body as the request sends it. */
+export interface UiContextItemMsg {
+  v: number;
+  t: 'ui';
+  kind: 'context_item';
+  row_id?: string;
+  body?: string;
+  chars?: number;
+  truncated?: boolean;
+  problem?: string;
+}
+
 export interface CompactionResult {
   /** `compacted` / `nothing` / `busy` / `no_context`. Failure and "nothing to
    *  fold" collapse into `nothing` on purpose. */
@@ -1845,6 +1888,8 @@ export type UiMsg =
   | UiToolsMsg
   | UiMcpMsg
   | UiContextMsg
+  | UiContextItemsMsg
+  | UiContextItemMsg
   | UiCompactedMsg
   | UiSkillsMsg
   | UiRunFinishedMsg
@@ -2202,6 +2247,11 @@ export type FrontendMsg =
    *  asks cost real tokens, so this window confirms with the person **before**
    *  sending it; the runtime simply does what it is asked. Gate on protocol 13. */
   | { v: number; t: 'probe_effort' }
+  /** The context browser (protocol 26): the request row by row, answered on
+   *  `ui(context_items)`, and one row's body, answered on `ui(context_item)`.
+   *  Both read-only. Gate on protocol 26. */
+  | { v: number; t: 'context_inspect' }
+  | { v: number; t: 'context_item_read'; row_id: string }
   | { v: number; t: 'mcp'; action: McpAction; servers: string[] }
   /** List one directory level. An **empty** path is the workspace root — the
    *  same value the runtime uses for "the workspace itself", so there is no

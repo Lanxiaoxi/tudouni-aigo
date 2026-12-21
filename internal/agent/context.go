@@ -145,6 +145,7 @@ const noteHeader = "[运行时状态 · runtime 自动附加，不是用户发�
 func (a *Agent) Payload() []map[string]any {
 	renderer := a.renderer()
 	note := a.noteText()
+	a.recordNote(note)
 
 	// The summary (nil when never compacted). It sits **after** the system
 	// prompt: that is the first section of the request and the only part that

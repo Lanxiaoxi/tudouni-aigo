@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Download,
   Eye,
+  Maximize2,
   Radio,
   Search,
   Upload,
@@ -1720,8 +1721,29 @@ export function ContextPanel() {
     refreshContext();
   }, [refreshContext]);
 
+  const openPanel = useApp((s) => s.openPanel);
+
   return (
-    <PanelShell title={t('inblock.context.title')} note={t('cmd.context.desc')}>
+    <PanelShell
+      title={t('inblock.context.title')}
+      note={t('cmd.context.desc')}
+      actions={
+        // The small panel is this session's numbers at a glance; the expanded
+        // one is the same numbers at full width plus the request row by row
+        // and the note diff. Opening it as a dialog drops the status bar's
+        // popover (see `StatusPopover`), so the two are never up together.
+        <Tip label={t('panel.ctxb.expand')}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            aria-label={t('panel.ctxb.expand')}
+            onClick={() => openPanel('contextBrowser')}
+          >
+            <Maximize2 size={13} />
+          </button>
+        </Tip>
+      }
+    >
       <PanelBody>
         {contextMsg === null ? (
           <EmptyState title={t('common.loading')} />

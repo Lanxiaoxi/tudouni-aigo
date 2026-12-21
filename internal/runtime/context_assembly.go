@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"fmt"
+
 	ctxwin "github.com/Lanxiaoxi/tudouni-aigo/internal/context"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/model"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/paths"
@@ -133,6 +135,75 @@ func (r *Runtime) contextParts() []any {
 		rows = append(rows, map[string]any{"key": part.Key, "tokens": part.Tokens})
 	}
 	return rows
+}
+
+// ContextItemBodyLimit caps one row body on the wire, in characters. A pinned
+// 2 MB file is still one row, and a protocol line is not a file transfer — the
+// same rule `file_read` follows with FileReadPreviewChars.
+const ContextItemBodyLimit = 200_000
+
+// ContextInspect answers `context_inspect`: the request row by row, in payload
+// order, plus the trailing note's last change for the browser's diff.
+//
+// `estimated_tokens` is measured here, in the same call as the rows, so the
+// browser's headline and its rows describe one walk and add up.
+func (r *Runtime) ContextInspect() map[string]any {
+	if r.ContextValue == nil || r.Agent == nil {
+		return map[string]any{"rows": []any{}, "estimated_tokens": nil}
+	}
+	rows := r.Agent.ContextRows()
+	out := make([]any, 0, len(rows))
+	total := 0
+	for _, row := range rows {
+		total += row.Tokens
+		entry := map[string]any{
+			"row_id":  row.ID,
+			"part":    row.Part,
+			"role":    row.Role,
+			"tokens":  row.Tokens,
+			"preview": row.Preview,
+		}
+		if row.ArtifactID != "" {
+			entry["artifact_id"] = row.ArtifactID
+			entry["artifact_type"] = row.ArtifactType
+			entry["source"] = row.Source
+			entry["level"] = row.Level
+			entry["pinned"] = row.Pinned
+			entry["chars"] = row.Chars
+		}
+		out = append(out, entry)
+	}
+	before, after := r.Agent.NoteChange()
+	return map[string]any{
+		"rows":             out,
+		"estimated_tokens": total,
+		"window":           r.modelWindow(),
+		"note_before":      before,
+		"note_after":       after,
+	}
+}
+
+// ContextItemRead answers `context_item_read`: one row's body as this request
+// sends it, capped at ContextItemBodyLimit characters.
+func (r *Runtime) ContextItemRead(id string) (map[string]any, error) {
+	if r.Agent == nil {
+		return nil, fmt.Errorf("this session has no context layer")
+	}
+	body, ok := r.Agent.ContextRowBody(id)
+	if !ok {
+		return nil, fmt.Errorf("%s is not part of the current request (it may have changed since the list was taken)", id)
+	}
+	runes := []rune(body)
+	truncated := len(runes) > ContextItemBodyLimit
+	if truncated {
+		body = string(runes[:ContextItemBodyLimit])
+	}
+	return map[string]any{
+		"row_id":    id,
+		"body":      body,
+		"chars":     len(runes),
+		"truncated": truncated,
+	}, nil
 }
 
 func (r *Runtime) contextPayload() map[string]any {
