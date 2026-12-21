@@ -140,6 +140,19 @@ export const TRACK_REQUEST_ID_MIN_PROTOCOL = 25;
 export const TRACK_MIN_PROTOCOL = 24;
 
 /**
+ * The first protocol that carries Track **session history** (track-contract-3.md):
+ * `enable_history` / `disable_history` / `summarize_session` on `track_action`,
+ * `history_injection` / `session_*` on the summary, `session_files` /
+ * `history_budget` on the detail. A runtime below it answers the new actions
+ * with `unknown_action` and sends none of the new fields, so the column and the
+ * session's own entry are hidden for it.
+ *
+ * `PROTOCOL_VERSION` above is deliberately not moved: it is what this build
+ * *speaks*, and nothing here depends on it.
+ */
+export const TRACK_HISTORY_MIN_PROTOCOL = 27;
+
+/**
  * The first protocol that understands `session_star` / `session_rename`. A
  * runtime below it ignores both messages silently, so the controls that send
  * them are disabled rather than left to do nothing.
@@ -1788,7 +1801,13 @@ export type TrackActionKind =
   | 'resume'
   | 'archive'
   | 'reopen'
-  | 'delete';
+  | 'delete'
+  /** Protocol 27: the session-history switch (`track_id` only). */
+  | 'enable_history'
+  | 'disable_history'
+  /** Protocol 27: write one member session's handoff summary. Asynchronous: the
+   *  one answer can be seconds to a minute away. */
+  | 'summarize_session';
 
 /** One row of `ui(track).tracks`. `session_count` is not here: the desktop
  *  derives it from the session list's `track_id`. */
@@ -1804,6 +1823,11 @@ export interface TrackSummary {
   context_bytes: number;
   resource_file_count: number;
   resource_bytes: number;
+  /** Protocol 27. Whether member sessions are shown the session directory and
+   *  the summaries. A runtime below 27 sends nothing, which reads as `false`. */
+  history_injection: boolean;
+  session_file_count: number;
+  session_bytes: number;
   /** "" is healthy; otherwise the reason `track.json` could not be read. A
    *  broken row carries no trustworthy status and is never injected. */
   broken: string;
@@ -1847,12 +1871,42 @@ export interface TrackBudget {
   over: boolean;
 }
 
+/** Why a `sessions/` file is not injected as a normal summary (protocol 27). */
+export type TrackSessionProblem = 'bad_name' | 'too_large' | 'orphan' | 'unreadable' | 'too_many';
+
+/** One file under `sessions/`: a handoff summary (protocol 27). */
+export interface TrackSessionFile {
+  /** `sessions/<session-id>.md`, relative to the Track root. */
+  path: string;
+  session_id: string;
+  size: number;
+  mtime_ms: number;
+  /** 0 means unknown (a hand-written file has no header). */
+  generated_at_ms: number;
+  /** The session's message count when the summary was written; -1 is unknown. */
+  messages: number;
+  /** A person changed the text since it was generated. */
+  edited: boolean;
+  /** The session has more messages now than the summary covers. */
+  stale: boolean;
+  /** The session still belongs to this Track (membership is the session's own
+   *  metadata, not the file's presence). */
+  member: boolean;
+  injected: boolean;
+  /** "" when fine, else a problem code (a newer runtime may send others). */
+  problem: TrackSessionProblem | string;
+}
+
 export interface TrackDetail extends TrackSummary {
   /** Workspace-relative, forward slashes: `.tudouni/tracks/<id>`. */
   root: string;
   context_files: TrackContextFile[];
   resource_files: TrackResourceFile[];
+  /** Protocol 27; empty below it. */
+  session_files: TrackSessionFile[];
   budget: TrackBudget;
+  /** Protocol 27: the third part's own budget, counted apart from `budget`. */
+  history_budget: TrackBudget;
   problems: TrackProblem[];
   /** What a member session's tail section says right now, verbatim. */
   injection_text: string;
@@ -1870,7 +1924,7 @@ export interface UiTrackMsg {
   kind: 'track';
   tracks?: TrackSummary[];
   detail?: TrackDetail | null;
-  changed?: { track_id: string; action: TrackActionKind } | null;
+  changed?: { track_id: string; action: TrackActionKind; session_id?: string } | null;
   bound?: { id: string; title: string; status: TrackStatus } | null;
   error?: { code: string; message: string } | null;
   /** The `request_id` of the request this answers (protocol 25), when it had one. */
@@ -2200,7 +2254,17 @@ export type FrontendMsg =
   /** One Track lifecycle verb (protocol 24). `create` takes `title`; `rename` takes
    *  `track_id` and `title`; the rest take `track_id`. The answer is a `ui(track)`
    *  with `changed` (or `error`). Never optimistic: the desktop draws what comes back. */
-  | { v: number; t: 'track_action'; action: TrackActionKind; track_id?: string; title?: string; request_id?: string }
+  | {
+      v: number;
+      t: 'track_action';
+      action: TrackActionKind;
+      track_id?: string;
+      title?: string;
+      /** `summarize_session` only (protocol 27); every other action ignores both. */
+      session_id?: string;
+      force?: boolean;
+      request_id?: string;
+    }
   /** Move this session into a Track, or out of it. **The `track` key must be
    *  present** — `null` is "move out"; a message without it is refused. */
   | { v: number; t: 'track_bind'; track: string | null; request_id?: string }

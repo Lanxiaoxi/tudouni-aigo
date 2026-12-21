@@ -65,6 +65,9 @@ const (
 	DefaultContextFile = "background.md"
 	// FilesDir holds the files that are only listed.
 	FilesDir = "files"
+	// SessionsDir holds one handoff summary per member session
+	// (`<session-id>.md`). It is created by the first summary, not by Create.
+	SessionsDir = "sessions"
 	// SchemaVersion is what track.json's `schema` must say.
 	SchemaVersion = 1
 )
@@ -78,6 +81,11 @@ type Track struct {
 	CreatedAtMs  int64  `json:"created_at_ms"`
 	UpdatedAtMs  int64  `json:"updated_at_ms"`
 	ArchivedAtMs int64  `json:"archived_at_ms,omitempty"`
+	// HistoryInjection switches the session-history section on for member
+	// sessions. A missing field reads as false on purpose: an older runtime that
+	// does not know the field drops it when it rewrites the record, and dropping
+	// it must turn the injection off, never on (track-contract-3 section 1.1).
+	HistoryInjection bool `json:"history_injection"`
 }
 
 // Action is a lifecycle verb.
@@ -91,12 +99,18 @@ const (
 	ActionArchive Action = "archive"
 	ActionReopen  Action = "reopen"
 	ActionDelete  Action = "delete"
+	// ActionEnableHistory and ActionDisableHistory flip HistoryInjection.
+	ActionEnableHistory  Action = "enable_history"
+	ActionDisableHistory Action = "disable_history"
+	// ActionSummarizeSession writes a member session's handoff summary.
+	ActionSummarizeSession Action = "summarize_session"
 )
 
 // Actions is the wire's vocabulary, for the error that names it.
 var Actions = []string{
 	string(ActionCreate), string(ActionRename), string(ActionPause), string(ActionResume),
 	string(ActionArchive), string(ActionReopen), string(ActionDelete),
+	string(ActionEnableHistory), string(ActionDisableHistory), string(ActionSummarizeSession),
 }
 
 // next is the state machine of the status verbs. `delete` and `rename` are not
@@ -140,6 +154,14 @@ const (
 	CodeUnknownAction = "unknown_action"
 	CodeLocked        = "locked"
 	CodeIO            = "io"
+
+	// Codes of summarize_session (protocol 27).
+	CodeBusy      = "busy"
+	CodeEdited    = "edited"
+	CodeNotMember = "not_member"
+	CodeEmpty     = "empty"
+	CodeNoModel   = "no_model"
+	CodeModel     = "model"
 )
 
 // Error is a refusal with a machine-readable code and an English sentence.

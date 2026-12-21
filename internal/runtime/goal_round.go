@@ -194,6 +194,8 @@ func (r *Runtime) StartGoalRound(ctx context.Context, round protocol.GoalRound) 
 	// armed it) is the agent having spoken for that stretch of work. Clearing at
 	// each round would announce "stopped without reporting" after a chain whose
 	// earlier round did report.
+	release := r.claimTurnLock()
+	defer release()
 	answer, err := r.Agent.RunMessages(ctx, reservation.Messages())
 	return answer, true, err
 }

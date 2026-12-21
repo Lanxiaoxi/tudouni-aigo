@@ -66,7 +66,28 @@ func (s *Server) handleTrack(message map[string]any) {
 			return
 		}
 		id, problem := optionalString(message, "track_id")
-		if problem == "" {
+		if problem == "" && action == actionSummarizeSession {
+			var sessionID string
+			if sessionID, problem = optionalString(message, "session_id"); problem == "" {
+				force, isBool := message["force"].(bool)
+				if raw, present := message["force"]; present && raw != nil && !isBool {
+					problem = "force"
+				} else {
+					summarizer, supported := runtime.(TrackSummarizer)
+					if !supported {
+						body = service.TrackAction(action, id, "")
+						break
+					}
+					send := func(answer map[string]any) { s.sendTrack(answer, requestID) }
+					if immediate := summarizer.SummarizeSession(id, sessionID, force, send); immediate != nil {
+						body = immediate
+						break
+					}
+					// The answer arrives later, through `send`.
+					return
+				}
+			}
+		} else if problem == "" {
 			var title string
 			if title, problem = optionalString(message, "title"); problem == "" {
 				body = service.TrackAction(action, id, title)
@@ -98,6 +119,14 @@ func (s *Server) handleTrack(message map[string]any) {
 		return
 	}
 
+	s.sendTrack(body, requestID)
+}
+
+// actionSummarizeSession is the one asynchronous Track verb (protocol 27).
+const actionSummarizeSession = "summarize_session"
+
+// sendTrack wraps a Track body in its `ui(track)` envelope, echoing request_id.
+func (s *Server) sendTrack(body map[string]any, requestID string) {
 	envelope := map[string]any{"v": VERSION, "t": OutUI, "kind": UITrack}
 	for key, value := range body {
 		envelope[key] = value

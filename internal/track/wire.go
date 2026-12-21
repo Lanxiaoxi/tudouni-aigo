@@ -20,7 +20,41 @@ func (s Summary) Wire() map[string]any {
 		"resource_file_count": s.ResourceFileCount,
 		"resource_bytes":      s.ResourceBytes,
 		"broken":              s.Broken,
+		"history_injection":   s.HistoryInjection,
+		"session_file_count":  s.SessionFileCount,
+		"session_bytes":       s.SessionBytes,
 	}
+}
+
+// DetailWire is TrackDetail with the third part, as session `current` sees it
+// ("" for a reader that is not a member). `injection_text` is the whole block a
+// member session's request carries, the history section included.
+func (inj *Injector) DetailWire(ins *Inspection, current string) map[string]any {
+	wire := ins.Wire()
+	history := inj.History(ins, current)
+	files := make([]any, 0, len(history.Files))
+	for _, file := range history.Files {
+		files = append(files, map[string]any{
+			"path": file.Path, "session_id": file.SessionID, "size": file.Size, "mtime_ms": file.MtimeMs,
+			"generated_at_ms": file.GeneratedAtMs, "messages": file.Messages,
+			"edited": file.Edited, "stale": file.Stale, "member": file.Member, "injected": file.Injected,
+			"problem": file.Problem,
+		})
+	}
+	problems, _ := wire["problems"].([]any)
+	for _, item := range history.Problems {
+		problems = append(problems, map[string]any{"path": item.Path, "code": item.Code, "message": item.Message})
+	}
+	wire["problems"] = problems
+	wire["session_files"] = files
+	wire["history_budget"] = map[string]any{
+		"used": history.Budget.Used, "limit": history.Budget.Limit,
+		"estimated": history.Budget.Estimated, "over": history.Budget.Over,
+	}
+	if ins.Track.Status != StatusArchived {
+		wire["injection_text"] = spliceHistory(ins.Text, history.Text)
+	}
+	return wire
 }
 
 // Wire is TrackDetail: the summary plus the file lists, the budget and the text a
@@ -67,6 +101,8 @@ func BrokenWire(id, reason string) map[string]any {
 	wire["budget"] = map[string]any{"used": 0, "limit": InjectionTokenBudget, "estimated": true, "over": false}
 	wire["problems"] = []any{}
 	wire["injection_text"] = ""
+	wire["session_files"] = []any{}
+	wire["history_budget"] = map[string]any{"used": 0, "limit": HistoryTokenBudget, "estimated": true, "over": false}
 	return wire
 }
 

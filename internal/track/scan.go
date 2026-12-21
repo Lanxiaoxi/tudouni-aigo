@@ -103,7 +103,7 @@ func statMeta(dir string) metaStamp {
 // It is a **performance key, never a source of truth** (design 4.5): a hit lets
 // the previous render stand, and a miss reads the disk again. It is recomputed
 // from a fresh stat walk on every request.
-func fingerprint(meta metaStamp, ctx, res []entry, ctxTrunc, resTrunc bool) string {
+func fingerprint(meta metaStamp, ctx, res, ses []entry, ctxTrunc, resTrunc, sesTrunc bool) string {
 	hash := sha256.New()
 	write := func(parts ...string) {
 		for _, part := range parts {
@@ -116,7 +116,7 @@ func fingerprint(meta metaStamp, ctx, res []entry, ctxTrunc, resTrunc bool) stri
 		name      string
 		list      []entry
 		truncated bool
-	}{{"context", ctx, ctxTrunc}, {"files", res, resTrunc}} {
+	}{{"context", ctx, ctxTrunc}, {"files", res, resTrunc}, {"sessions", ses, sesTrunc}} {
 		write(group.name, strconv.FormatBool(group.truncated), strconv.Itoa(len(group.list)))
 		for _, item := range group.list {
 			write(item.Path, strconv.FormatBool(item.Regular), strconv.FormatInt(item.Size, 10),

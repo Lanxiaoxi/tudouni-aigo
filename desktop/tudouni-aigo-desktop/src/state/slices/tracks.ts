@@ -8,7 +8,13 @@
  * the store the answer wrote.
  */
 import { sendTo } from '@/runtime/bus';
-import { trackAvailability, type TrackAvailability } from '@/track/model';
+import {
+  historyAvailability,
+  isHistoryAction,
+  SUMMARIZE_WAIT_MS,
+  trackAvailability,
+  type TrackAvailability,
+} from '@/track/model';
 import type { StoreContext } from '../storeContext';
 import type { AppStore } from '../storeShape';
 import { persistPrefs } from '../prefs';
@@ -76,7 +82,11 @@ export function tracksSlice(
     async trackAction(action, args) {
       const s = get();
       const ws = activeTrackWs(s);
-      const a = trackAvailability(trackFactsOf(s), ws, s.activeKey);
+      // The history verbs are unknown below protocol 27: only a runtime that has
+      // them may carry one, so the carrier is chosen from those.
+      const a = isHistoryAction(action)
+        ? historyAvailability(trackFactsOf(s), ws, s.activeKey)
+        : trackAvailability(trackFactsOf(s), ws, s.activeKey);
       const refused = unavailable(a);
       if (refused !== null || a.kind !== 'ok' || ws === null) {
         return refused ?? { ok: false, reason: 'offline' };
@@ -84,13 +94,21 @@ export function tracksSlice(
       // A runtime that echoes `request_id` gets one, and only the answer naming it
       // settles this action; an older one is matched by kind and workspace.
       const requestId = echoesTrackRequestId(s.sessions[a.key]) ? newTrackRequestId() : null;
-      const answer = awaitTrackAnswer('action', ws, requestId);
+      // A summary is a model call: it is waited for far longer than a lifecycle verb.
+      const answer = awaitTrackAnswer(
+        'action',
+        ws,
+        requestId,
+        action === 'summarize_session' ? SUMMARIZE_WAIT_MS : undefined,
+      );
       sendTo(a.key, {
         v: 1,
         t: 'track_action',
         action,
         ...(args?.trackId !== undefined ? { track_id: args.trackId } : {}),
         ...(args?.title !== undefined ? { title: args.title } : {}),
+        ...(args?.sessionId !== undefined ? { session_id: args.sessionId } : {}),
+        ...(args?.force !== undefined ? { force: args.force } : {}),
         ...(requestId !== null ? { request_id: requestId } : {}),
       });
       const result = await answer;

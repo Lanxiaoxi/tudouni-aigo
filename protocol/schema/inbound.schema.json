@@ -820,7 +820,9 @@
     "fields": {
       "v": {"type": "integer", "const": 1},
       "t": {"type": "string", "const": "track_action"},
-      "action": {"type": "string", "enum": ["create", "rename", "pause", "resume", "archive", "reopen", "delete"]},
+      "action": {"type": "string", "enum": ["create", "rename", "pause", "resume", "archive", "reopen", "delete", "enable_history", "disable_history", "summarize_session"]},
+      "session_id": {"type": "string", "doc": "protocol 27: only `summarize_session` reads it, the member session to summarise. Other actions ignore it."},
+      "force": {"type": "boolean", "doc": "protocol 27: only `summarize_session` reads it. true overwrites a summary edited by hand (otherwise `error.code = edited`)."},
       "track_id": {"type": "string", "doc": "除 `create` 外必填。"},
       "title": {"type": "string", "doc": "`create` 和 `rename` 必填。"},
       "request_id": {"type": "string", "doc": "可选（protocol 25）。原样回显，见 `track_list.request_id`。"}

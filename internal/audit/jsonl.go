@@ -83,6 +83,14 @@ const (
 	// the same reason: an audit log that copies what a conversation contained is a
 	// log nobody can hand to anybody.
 	KindHookResult = "hook_result"
+	// KindTurnLockFailed records a turn that could not take its session's turn
+	// lock (another process holds the same session). The turn still ran: the lock
+	// only answers "is it busy" for a summary request (track-contract-3 section 5).
+	KindTurnLockFailed = "turn_lock_failed"
+	// KindTrackSessionSummarized records one handoff summary written by this
+	// session for a session of its Track. It goes to the requester's log; the
+	// summarised session's own files are never written.
+	KindTrackSessionSummarized = "track_session_summarized"
 )
 
 // Event builds one audit record with the fields every record carries.

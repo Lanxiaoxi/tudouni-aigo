@@ -1337,7 +1337,10 @@ export interface AppStore {
   requestTracks(detailId?: string): void;
   /** One Track lifecycle verb. Never optimistic: resolves with what the runtime
    *  answered. */
-  trackAction(action: TrackActionKind, args?: { trackId?: string; title?: string }): Promise<TrackResult>;
+  trackAction(
+    action: TrackActionKind,
+    args?: { trackId?: string; title?: string; sessionId?: string; force?: boolean },
+  ): Promise<TrackResult>;
   /** Move one **live** session into a Track (or out, with `null`). */
   bindSessionTrack(key: string, trackId: string | null): Promise<TrackResult>;
   /** Move a saved or live session by its id; a saved one is opened first. */

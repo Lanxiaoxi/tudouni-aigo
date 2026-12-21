@@ -11,10 +11,12 @@
  * docs/design/track-contract.md.
  */
 import {
+  TRACK_HISTORY_MIN_PROTOCOL,
   TRACK_MIN_PROTOCOL,
   type TrackActionKind,
   type TrackContextFile,
   type TrackResourceFile,
+  type TrackSessionFile,
   type TrackStatus,
   type TrackSummary,
 } from '@/protocol/types';
@@ -67,6 +69,171 @@ export function trackAvailability(
   }
   if (here.some((item) => trackSupportOf(item.protocol) === 'old')) return { kind: 'old' };
   return { kind: 'offline' };
+}
+
+/* ============================================================
+   Session history (protocol 27, track-contract-3.md)
+   ============================================================ */
+
+/** What a single `init.protocol` says about the session-history part. */
+export function trackHistorySupportOf(protocol: number): 'yes' | 'old' | 'unknown' {
+  if (!(protocol > 0)) return 'unknown';
+  return protocol >= TRACK_HISTORY_MIN_PROTOCOL ? 'yes' : 'old';
+}
+
+/** The `track_action` verbs only a protocol-27 runtime understands. */
+export function isHistoryAction(action: TrackActionKind): boolean {
+  return action === 'enable_history' || action === 'disable_history' || action === 'summarize_session';
+}
+
+/**
+ * Who can carry a history verb for one workspace: `trackAvailability` with the
+ * candidates cut to runtimes that speak protocol 27. A runtime below 27 would
+ * answer `unknown_action` (or drop the message), so it is never the carrier.
+ * When nobody qualifies, `old` means a live session is here but too old, and
+ * `offline` means there is nothing live at all.
+ */
+export function historyAvailability(
+  sessions: readonly TrackSessionFact[],
+  wsKey: string | null,
+  activeKey: string | null,
+): TrackAvailability {
+  const capable = trackAvailability(
+    sessions.filter((item) => trackHistorySupportOf(item.protocol) === 'yes'),
+    wsKey,
+    activeKey,
+  );
+  if (capable.kind === 'ok') return capable;
+  if (wsKey !== null && sessions.some((item) => item.wsKey === wsKey && item.ready && item.protocol > 0)) {
+    return { kind: 'old' };
+  }
+  return { kind: 'offline' };
+}
+
+/**
+ * Whether the Track view draws the history column.
+ *
+ * `ok`: a live protocol-27 runtime. `old`: never (the verbs and the fields do not
+ * exist there). `offline`: only when the data already says the Track has history,
+ * so a read-only look at existing summaries still works with no session open
+ * while an old Track's view does not grow an empty column.
+ */
+export function trackHistoryVisible(
+  avail: TrackAvailability['kind'],
+  track: Pick<TrackSummary, 'history_injection' | 'session_file_count' | 'session_bytes'> | undefined,
+): boolean {
+  if (avail === 'ok') return true;
+  if (avail === 'old' || track === undefined) return false;
+  return track.history_injection || track.session_file_count > 0 || track.session_bytes > 0;
+}
+
+/** The key one in-flight summary is filed under in the store. */
+export function historyKey(trackId: string, sessionId: string): string {
+  return `${trackId}:${sessionId}`;
+}
+
+/** Why the "generate handoff summary" entry of a session is greyed. */
+export type HandoffBlock = 'no_track' | 'track_state' | 'no_session' | 'offline' | 'old';
+
+/**
+ * Whether one session's own "generate handoff summary" entry can be pressed.
+ * The summary is written by the runtime the request goes through, so it needs
+ * that runtime alive and at protocol 27, and a Track that takes writes (active or
+ * paused; the runtime refuses the rest with `bad_state`).
+ */
+export function handoffGate(input: {
+  trackId: string | null;
+  trackStatus: TrackStatus | 'missing' | 'broken' | null;
+  sessionId: string | null;
+  ready: boolean;
+  protocol: number;
+}): { ok: true } | { ok: false; why: HandoffBlock } {
+  if (input.trackId === null || input.trackId === '') return { ok: false, why: 'no_track' };
+  if (input.trackStatus !== 'active' && input.trackStatus !== 'paused') return { ok: false, why: 'track_state' };
+  if (input.sessionId === null || input.sessionId === '') return { ok: false, why: 'no_session' };
+  if (!input.ready) return { ok: false, why: 'offline' };
+  const support = trackHistorySupportOf(input.protocol);
+  if (support === 'old') return { ok: false, why: 'old' };
+  if (support === 'unknown') return { ok: false, why: 'offline' };
+  return { ok: true };
+}
+
+/** What a summary says about itself, for the status cell. */
+export type HistoryState = 'none' | 'fresh' | 'stale' | 'edited' | 'not_injected';
+
+/** A summary file that no longer belongs to a member session. Viewable and
+ *  deletable only; the runtime never injects it. */
+export function isOrphanSession(file: TrackSessionFile): boolean {
+  return file.problem === 'orphan' || !file.member;
+}
+
+/** The state of a member's summary (`null`: it has none). A file that is not
+ *  injected for a reason of its own outranks "edited" and "stale": that is the
+ *  fact a person has to act on. */
+export function historyStateOf(file: TrackSessionFile | null): HistoryState {
+  if (file === null) return 'none';
+  if (file.problem !== '' || !file.injected) return 'not_injected';
+  if (file.edited) return 'edited';
+  if (file.stale) return 'stale';
+  return 'fresh';
+}
+
+/** One member session as the history column draws it. */
+export interface HistoryRow {
+  sessionId: string;
+  /** `''` for a summary whose session is not in the saved list (archived, say):
+   *  the caller shows the id instead. */
+  title: string;
+  /** Epoch ms of the session's latest activity, 0 when unknown. */
+  activeAtMs: number;
+  file: TrackSessionFile | null;
+  state: HistoryState;
+  /** What the status cell says. While injection is off every row says `off`,
+   *  whatever its own state; `state` is still there for a secondary hint. */
+  shown: HistoryState | 'off';
+}
+
+/** A member session, reduced to what the column reads. */
+export interface HistoryMember {
+  id: string;
+  title: string;
+  /** Epoch **seconds** (the saved list's unit), or null. */
+  modifiedAt: number | null;
+}
+
+/**
+ * The history column's rows: every member session newest activity first, each
+ * with its summary if it has one, plus the summaries of sessions that are no
+ * longer members (orphans) apart. A member's summary whose session is missing
+ * from the saved list still gets a row, so no summary is ever unreachable.
+ */
+export function buildHistoryRows(
+  members: readonly HistoryMember[],
+  files: readonly TrackSessionFile[],
+  injecting: boolean,
+): { rows: HistoryRow[]; orphans: TrackSessionFile[] } {
+  const orphans = files.filter(isOrphanSession).sort((a, b) => a.path.localeCompare(b.path));
+  const byId = new Map<string, TrackSessionFile>();
+  for (const file of files) {
+    if (!isOrphanSession(file) && file.session_id !== '') byId.set(file.session_id, file);
+  }
+  const make = (sessionId: string, title: string, activeAtMs: number): HistoryRow => {
+    const file = byId.get(sessionId) ?? null;
+    const state = historyStateOf(file);
+    return { sessionId, title, activeAtMs, file, state, shown: injecting ? state : 'off' };
+  };
+  const rows: HistoryRow[] = [];
+  const seen = new Set<string>();
+  for (const member of members) {
+    if (seen.has(member.id)) continue;
+    seen.add(member.id);
+    rows.push(make(member.id, member.title, member.modifiedAt === null ? 0 : member.modifiedAt * 1000));
+  }
+  for (const [sessionId, file] of byId) {
+    if (!seen.has(sessionId)) rows.push(make(sessionId, '', file.mtime_ms));
+  }
+  rows.sort((a, b) => b.activeAtMs - a.activeAtMs || a.sessionId.localeCompare(b.sessionId));
+  return { rows, orphans };
 }
 
 /** The key the workspace's Track data is filed under: the same string the saved
@@ -390,21 +557,44 @@ export function recentFiles(
     .slice(0, Math.max(0, limit));
 }
 
+/** What an answer to `summarize_session` means for the person. `edited` and
+ *  `busy` have their own handling; every other failure is a sentence. */
+export function classifySummarize(result: {
+  ok: boolean;
+  reason?: string;
+  code?: string;
+}): 'ok' | 'edited' | 'busy' | 'failed' {
+  if (result.ok) return 'ok';
+  if (result.reason === 'refused' && result.code === 'edited') return 'edited';
+  if (result.reason === 'refused' && result.code === 'busy') return 'busy';
+  return 'failed';
+}
+
+/** `error.code`s protocol 27 added; each has a sentence of its own. */
+export const HISTORY_ERROR_CODES = ['busy', 'edited', 'not_member', 'empty', 'no_model', 'model'] as const;
+
+/** How long a `summarize_session` is waited for (contract-3 section 4). */
+export const SUMMARIZE_WAIT_MS = 180_000;
+
 /**
  * A path the Track view may touch, or null.
  *
  * Every file operation goes through the workspace host, which will happily act
  * on any path inside the workspace — so the **Track's own boundary** is this
  * function's job: relative, forward slashes, no `..`, no empty segment, and
- * under `context/` or `files/`. It is checked on the way in so that a stray
+ * under `context/`, `files/` or (one flat level) `sessions/`. It is checked on the way in so that a stray
  * entry in a list can never become a write outside the Track.
  */
-export function trackRelPath(rel: string): { section: TrackSection; rel: string } | null {
+export function trackRelPath(rel: string): { section: TrackSection | 'sessions'; rel: string } | null {
   if (rel === '' || rel.includes('\\') || rel.includes('\0') || rel.startsWith('/')) return null;
   const parts = rel.split('/');
   if (parts.some((part) => part === '' || part === '.' || part === '..')) return null;
   if (parts.length < 2) return null;
   const section = parts[0];
+  // `sessions/` (contract-3 section 7) holds one flat level of `<session-id>.md`
+  // summaries, so unlike the other two it takes no sub-folders: a deeper path is
+  // never a summary and is refused before the host hears of it.
+  if (section === 'sessions') return parts.length === 2 ? { section, rel } : null;
   if (section !== 'context' && section !== 'files') return null;
   return { section, rel };
 }

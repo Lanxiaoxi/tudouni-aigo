@@ -245,7 +245,16 @@ const VERSION = 1
 // `note_after`), and `context_item_read` answers with `ui(context_item)` (one
 // row's body as the request sends it, capped). Additive: a front end hides the
 // browser below 26.
-const PROTOCOL = 26
+//
+// 27 adds a Track's session history (docs/design/track-contract-3.md):
+// `track_action` gains `enable_history` / `disable_history` and the asynchronous
+// `summarize_session` (with `session_id` and `force`; answered once, later, by a
+// `ui(track)` echoing `request_id`), the error codes `busy` / `edited` /
+// `not_member` / `empty` / `no_model` / `model`, `history_injection` /
+// `session_file_count` / `session_bytes` on TrackSummary, and `session_files` /
+// `history_budget` on TrackDetail. Additive: a runtime below 27 answers
+// `unknown_action` and sends none of the fields.
+const PROTOCOL = 27
 
 // Message keys used by every envelope.
 const (

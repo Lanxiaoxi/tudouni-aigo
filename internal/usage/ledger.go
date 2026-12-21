@@ -61,6 +61,14 @@ const KindSuggestion = "suggestion"
 // as the conversation's own spend, and this request is not the conversation.
 const KindSuggestionCall = "suggestion_call"
 
+// KindTrackSummary is the row a Track handoff summary writes (purpose
+// `track_summary`, track-contract-3 section 4). Like a suggestion it is spend,
+// not a turn.
+const KindTrackSummary = "track_summary"
+
+// KindTrackSummaryCall is the audit record kind of one handoff-summary request.
+const KindTrackSummaryCall = "track_summary_call"
+
 // timeLayout is the audit log's own timestamp layout: local time, no zone.
 // The ledger keeps it so a record's day is the calendar day the user was on.
 const timeLayout = "2006-01-02T15:04:05.000"
@@ -184,7 +192,7 @@ func (l *Ledger) Observe(record map[string]any) {
 		}
 		l.append(runRow(record, f, durationMs, ts))
 
-	case KindSuggestionCall:
+	case KindSuggestionCall, KindTrackSummaryCall:
 		// One record is the whole request: there is no turn to wait for, so the
 		// row goes out at once. A failed request writes no record at all.
 		if stringOf(record["status"]) != "ok" {
@@ -201,6 +209,9 @@ func (l *Ledger) Observe(record map[string]any) {
 		}
 		row := runRow(record, f, int64Of(record["duration_ms"]), stringOf(record["ts"]))
 		row["kind"] = KindSuggestion
+		if stringOf(record["kind"]) == KindTrackSummaryCall {
+			row["kind"] = KindTrackSummary
+		}
 		l.append(row)
 	}
 }

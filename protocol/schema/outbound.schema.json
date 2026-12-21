@@ -572,7 +572,7 @@
       "tracks": {
         "type": "array",
         "doc": [
-          "**只有 kind=track 有**（protocol 24）。这个工作区**全部** Track 的摘要，每条 `{id, title, status, created_at_ms, updated_at_ms, archived_at_ms (0 表示无), context_file_count, context_bytes, resource_file_count, resource_bytes, broken}`。",
+          "**只有 kind=track 有**（protocol 24）。这个工作区**全部** Track 的摘要，每条 `{id, title, status, created_at_ms, updated_at_ms, archived_at_ms (0 表示无), context_file_count, context_bytes, resource_file_count, resource_bytes, broken}`。protocol 27 起还有 `history_injection`（bool，`track.json` 缺这个字段读作 false）、`session_file_count`、`session_bytes`（`sessions/` 下的文件）。",
           "`broken` 是字符串，`\"\"` 表示正常；`track.json` 不可用的目录也在列表里，`id` 是目录名、`broken` 是原因，其余字段为零值，**不猜测状态，不参与注入**。",
           "**回答 `track_list` / `track_action` / `track_bind` 的每一条都带它**，且是动作**之后**重读的结果，前端从一条消息重画，不自己修补副本。`session_count` 不在这里：前端从会话列表的 `track_id` 派生。"
         ]
@@ -584,7 +584,8 @@
           "**只有 kind=track 有**。`track_list` 带了 `track_id` 时、或 `track_action` 成功后（`delete` 除外）是被操作的那个 Track 的详情，否则 `null`。",
           "详情 = 摘要字段 + `root`（工作区相对、正斜杠，`.tudouni/tracks/<id>`）、`context_files: [{path, size, mtime_ms, injected, problem}]`、`resource_files: [{path, size, mtime_ms}]`（都按路径字典序）、",
           "`budget: {used, limit, estimated, over}`（`estimated` 恒为 true，`over` 表示**任何一项**上限被触发、正文本轮被整体扣下）、`problems: [{path, code, message}]`（`code` 是 `not_text` / `too_large` / `too_many` / `over_budget` / `unreadable`）、",
-          "`injection_text`：成员会话本轮实际看到的 Track 段原文（archived 时是那一行归档提示；超限时是那一行说明）。`track.json` 损坏时详情是带 `broken` 的摘要加空列表。"
+          "`injection_text`：成员会话本轮实际看到的 Track 段原文（archived 时是那一行归档提示；超限时是那一行说明）。`track.json` 损坏时详情是带 `broken` 的摘要加空列表。",
+          "protocol 27 起：`session_files: [{path, session_id, size, mtime_ms, generated_at_ms (0 表示未知), messages (-1 表示未知), edited, stale, member, injected, problem}]`（`problem` 是 `\"\"` / `bad_name` / `too_large` / `orphan` / `unreadable` / `too_many`）和 `history_budget: {used, limit, estimated, over}`。`injection_text` 包含会话历史一节；`problems` 也收录 `sessions/` 的问题，`path` 以 `sessions/` 开头。见 docs/design/track-contract-3.md。"
         ]
       },
       "changed": {
@@ -604,7 +605,7 @@
       "error": {
         "type": "object",
         "nullable": true,
-        "doc": "**只有 kind=track 有**。成功时 `null`，失败时 `{code, message}`：`bad_request` / `bad_id` / `bad_title` / `not_found` / `bad_state`（状态迁移不合法、绑定 archived、删除未归档）/ `broken` / `unknown_action` / `locked`（另一个会话正在改这个 Track，稍后重试）/ `io`。`message` 是给人看的英文整句。**拒绝走这里而不是只发 notice**：Track 视图是盖在对话上的一层，notice 会画在它背后。"
+        "doc": "**只有 kind=track 有**。成功时 `null`，失败时 `{code, message}`：`bad_request` / `bad_id` / `bad_title` / `not_found` / `bad_state`（状态迁移不合法、绑定 archived、删除未归档）/ `broken` / `unknown_action` / `locked`（另一个会话正在改这个 Track，稍后重试）/ `io`；protocol 27 的 `summarize_session` 还有 `busy`（目标会话正在跑一轮，或同一会话的摘要正在生成）/ `edited`（摘要被手改过，带 `force: true` 重发）/ `not_member` / `empty` / `no_model` / `model`。`summarize_session` 是异步的：校验失败立刻回答，否则生成结束后回唯一一条，靠 `request_id` 对应，`changed` 带 `session_id`。`message` 是给人看的英文整句。**拒绝走这里而不是只发 notice**：Track 视图是盖在对话上的一层，notice 会画在它背后。"
       }
     },
     "required": ["v", "t", "kind"]

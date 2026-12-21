@@ -70,7 +70,22 @@ export function describeTrackFailure(t: Translate, result: Extract<TrackResult, 
     case 'timeout':
       return t('track.error.timeout');
     default:
-      return t('track.error.refused', { message: result.message ?? result.code ?? '' });
+      // The codes protocol 27 added each have a sentence of their own (`edited`
+      // is not here: it is a question, answered by a dialog, not a sentence).
+      switch (result.code) {
+        case 'busy':
+          return t('track.history.busy');
+        case 'not_member':
+          return t('track.history.err.not_member');
+        case 'empty':
+          return t('track.history.err.empty');
+        case 'no_model':
+          return t('track.history.err.no_model');
+        case 'model':
+          return t('track.history.err.model', { message: result.message ?? '' });
+        default:
+          return t('track.error.refused', { message: result.message ?? result.code ?? '' });
+      }
   }
 }
 

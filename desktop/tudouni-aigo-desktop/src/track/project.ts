@@ -13,6 +13,7 @@ import type {
   TrackDetail,
   TrackProblem,
   TrackResourceFile,
+  TrackSessionFile,
   TrackStatus,
   TrackSummary,
 } from '@/protocol/types';
@@ -44,6 +45,10 @@ export function projectTrackSummary(raw: unknown): TrackSummary | null {
     context_bytes: num(raw.context_bytes),
     resource_file_count: num(raw.resource_file_count),
     resource_bytes: num(raw.resource_bytes),
+    // Protocol 27. A runtime below it sends none of these: off, and nothing there.
+    history_injection: raw.history_injection === true,
+    session_file_count: num(raw.session_file_count),
+    session_bytes: num(raw.session_bytes),
     broken: str(raw.broken),
   };
 }
@@ -61,6 +66,27 @@ export function projectTrackList(raw: unknown): TrackSummary[] {
 function projectBudget(raw: unknown): TrackBudget {
   const r = isRecord(raw) ? raw : {};
   return { used: num(r.used), limit: num(r.limit), estimated: true, over: r.over === true };
+}
+
+/** `messages` is -1 when unknown, so a missing key must not read as 0 messages. */
+const messagesOf = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : -1;
+
+function projectSessionFiles(raw: unknown): TrackSessionFile[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isRecord).map((file) => ({
+    path: str(file.path),
+    session_id: str(file.session_id),
+    size: num(file.size),
+    mtime_ms: num(file.mtime_ms),
+    generated_at_ms: num(file.generated_at_ms),
+    messages: messagesOf(file.messages),
+    edited: file.edited === true,
+    stale: file.stale === true,
+    member: file.member === true,
+    injected: file.injected === true,
+    problem: str(file.problem),
+  }));
 }
 
 function projectProblems(raw: unknown): TrackProblem[] {
@@ -97,7 +123,9 @@ export function projectTrackDetail(raw: unknown): TrackDetail | null {
     root: str(raw.root),
     context_files: context,
     resource_files: resources,
+    session_files: projectSessionFiles(raw.session_files),
     budget: projectBudget(raw.budget),
+    history_budget: projectBudget(raw.history_budget),
     problems: projectProblems(raw.problems),
     injection_text: str(raw.injection_text),
   };
@@ -116,6 +144,9 @@ export function summaryOf(detail: TrackDetail): TrackSummary {
     context_bytes: detail.context_bytes,
     resource_file_count: detail.resource_file_count,
     resource_bytes: detail.resource_bytes,
+    history_injection: detail.history_injection,
+    session_file_count: detail.session_file_count,
+    session_bytes: detail.session_bytes,
     broken: detail.broken,
   };
 }

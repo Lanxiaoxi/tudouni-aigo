@@ -31,7 +31,7 @@ Track 在 Workspace 与 Session 之间增加一层主题级上下文作用域：
 - 一个 Track 对应一个持续一段时间的主题。
 - 一个 Track 可以关联任意多个 Session。
 - 一个 Session 至多属于一个 Track。
-- 加入同一 Track 的 Session 自动共享该 Track 的上下文，但不共享彼此的对话历史。
+- 加入同一 Track 的 Session 自动共享该 Track 的上下文；不共享原始对话历史，共享会话目录和用户触发生成的交接摘要（见 track-contract-3.md）。
 - Track 的上下文由人和 Agent 共同维护。
 - Track 有独立生命周期；主题结束后可以归档，不再影响后续会话。
 - 上下文内容由用户自由组织，不要求符合固定的业务数据模型。
@@ -717,7 +717,7 @@ Track 文件仍会保留，可以随时重新打开。
 ### 13.1 关键测试场景
 
 1. 创建 Track A，加入 Session 1；创建 `context/overview.md`，确认 Session 1 下一轮注入。
-2. Session 2 加入 Track A，确认可以看到相同上下文，但看不到 Session 1 的对话历史。
+2. Session 2 加入 Track A，确认可以看到相同上下文和 Session 1 的目录行，但看不到 Session 1 的原始对话；为 Session 1 生成交接摘要后，Session 2 下一轮能看到摘要正文。
 3. Session 1 通过文件工具修改上下文文件，确认 Session 2 下一轮可以看到修改。
 4. Agent 用 `write_file` 写 `.tudouni/tracks/<id>/context/` 被 control plane 拒绝；经 Shell（审批通过后）修改，下一轮能看到新内容。
 5. `files/` 中放入 DOCX、PDF、图片和日志，确认只注入路径和大小，正文按需读取。

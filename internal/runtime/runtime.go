@@ -300,6 +300,9 @@ type Runtime struct {
 	// goroutine and a bind arrives on the protocol's read loop.
 	trackMu        sync.Mutex
 	trackNoticeKey string
+	// summaries tracks handoff summaries this runtime is generating, so Close
+	// can tell them to drop their result (track-contract-3 section 4, async).
+	summaries summaryJobs
 	// openingNotices are sentences about how the session was started (today: a
 	// `--track` that was not honoured). They are sent as ordinary notices right
 	// after `init` (protocol.OpeningNoticer) rather than folded into `init.notices`.

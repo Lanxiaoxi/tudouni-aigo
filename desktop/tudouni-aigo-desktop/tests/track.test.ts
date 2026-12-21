@@ -34,6 +34,18 @@ import {
 } from '@/track/model';
 import { TRACK_LIMIT_MIRROR } from '@/track/limits';
 import { listTrackDirs, readTrackFile, saveTrackFile, TrackPathError, type TrackFileClient } from '@/track/files';
+import { projectTrackDetail, projectTrackSummary } from '@/track/project';
+import {
+  buildHistoryRows,
+  classifySummarize,
+  handoffGate,
+  historyAvailability,
+  historyStateOf,
+  SUMMARIZE_WAIT_MS,
+  trackHistoryVisible,
+} from '@/track/model';
+import { summarizeSession } from '@/track/summarize';
+import type { TrackSessionFile } from '@/protocol/types';
 
 const track = (id: string, status: TrackSummary['status'], extra: Partial<TrackSummary> = {}): TrackSummary => ({
   id,
@@ -46,6 +58,9 @@ const track = (id: string, status: TrackSummary['status'], extra: Partial<TrackS
   context_bytes: 0,
   resource_file_count: 0,
   resource_bytes: 0,
+  history_injection: false,
+  session_file_count: 0,
+  session_bytes: 0,
   broken: '',
   ...extra,
 });
@@ -614,5 +629,285 @@ test('dropping a Track card on a lane maps to the runtime lifecycle verbs', () =
 test('every Track key has both languages', () => {
   const enKeys = Object.keys(en).filter((key) => /^(track\.|lb\.track\.|sb\.track\.|block\.track|lb\.tracks)/.test(key));
   assert.ok(enKeys.length > 60);
+  for (const key of enKeys) assert.ok((zh as Record<string, string>)[key] !== undefined, `${key} has no Chinese`);
+});
+
+/* ============================================================
+   Session history (protocol 27, track-contract-3.md)
+   ============================================================ */
+
+const P27 = { k1: 27, k2: 27, k3: 27 };
+const SID = '20260510-142000';
+const sessionFile = (id: string, extra: Partial<TrackSessionFile> = {}): TrackSessionFile => ({
+  path: `sessions/${id}.md`,
+  session_id: id,
+  size: 100,
+  mtime_ms: 5_000,
+  generated_at_ms: 4_000,
+  messages: 10,
+  edited: false,
+  stale: false,
+  member: true,
+  injected: true,
+  problem: '',
+  ...extra,
+});
+
+test('the summary and detail read the history fields, and a runtime below 27 reads as off and empty', () => {
+  const old = projectTrackSummary({ id: ID_A, title: 'A', status: 'active' });
+  assert.equal(old?.history_injection, false, 'a missing key is "off", never "on"');
+  assert.equal(old?.session_file_count, 0);
+  assert.equal(old?.session_bytes, 0);
+  const oldDetail = projectTrackDetail({ id: ID_A, title: 'A', status: 'active', root: `.tudouni/tracks/${ID_A}` });
+  assert.deepEqual(oldDetail?.session_files, []);
+  assert.deepEqual(oldDetail?.history_budget, { used: 0, limit: 0, estimated: true, over: false });
+
+  const next = projectTrackDetail({
+    id: ID_A,
+    title: 'A',
+    status: 'active',
+    root: `.tudouni/tracks/${ID_A}`,
+    history_injection: true,
+    session_file_count: 2,
+    session_bytes: 300,
+    history_budget: { used: 120, limit: 8000, estimated: true, over: false },
+    session_files: [
+      { path: 'sessions/s1.md', session_id: 's1', size: 10, mtime_ms: 7, generated_at_ms: 0, messages: -1, edited: true, stale: false, member: true, injected: true, problem: '' },
+      { path: 'sessions/s2.md', session_id: 's2', size: 10, mtime_ms: 8, member: false, problem: 'orphan' },
+      'junk',
+    ],
+  });
+  assert.equal(next?.history_injection, true);
+  assert.equal(next?.session_files.length, 2, 'a row that is not an object is dropped');
+  assert.equal(next?.session_files[0].messages, -1);
+  assert.equal(next?.session_files[0].generated_at_ms, 0);
+  assert.equal(next?.session_files[1].messages, -1, 'a missing count is unknown, not 0 messages');
+  assert.equal(next?.session_files[1].member, false);
+  assert.equal(next?.history_budget.limit, 8000);
+});
+
+test('the history limits are mirrored with the values the contract names', () => {
+  assert.equal(TRACK_LIMIT_MIRROR.HistoryTokenBudget, 8000);
+  assert.equal(TRACK_LIMIT_MIRROR.MaxListedSessions, 50);
+  assert.equal(TRACK_LIMIT_MIRROR.MaxSessionSummaryBytes, 32768);
+  assert.equal(TRACK_LIMIT_MIRROR.MaxSessionFiles, 200);
+  assert.equal(TRACK_LIMIT_MIRROR.SummaryTargetRunes, 800);
+});
+
+test('sessions/ is inside the Track boundary, one flat level only', () => {
+  const root = `.tudouni/tracks/${ID_A}`;
+  assert.equal(trackFilePath(root, `sessions/${SID}.md`), `${root}/sessions/${SID}.md`);
+  for (const bad of ['sessions', 'sessions/', 'sessions/a/b.md', 'sessions/../track.json', 'sessions//a.md', 'session/a.md', '/sessions/a.md']) {
+    assert.equal(trackFilePath(root, bad), null, `${bad} must be refused`);
+  }
+  // The other two sections are as they were.
+  assert.equal(trackFilePath(root, 'context/a/b.md'), `${root}/context/a/b.md`);
+});
+
+test('the file helpers read, save and delete a summary but never reach track.json', async () => {
+  const calls: string[] = [];
+  const client: TrackFileClient = {
+    fsRead: async (path) => (calls.push(`read ${path}`), { content: 'x', size: 1, status: 'ok', truncated: false, mtime_ms: 1, mime: 'text/markdown' }),
+    fsWrite: async (path) => (calls.push(`write ${path}`), { mtime_ms: 2, size: 2 }),
+    fsCreate: async () => undefined,
+    fsRename: async () => undefined,
+    fsDelete: async (path) => void calls.push(`delete ${path}`),
+  };
+  const root = `.tudouni/tracks/${ID_A}`;
+  const { deleteTrackFile } = await import('@/track/files');
+  await readTrackFile(client, root, `sessions/${SID}.md`);
+  await saveTrackFile(client, root, `sessions/${SID}.md`, 'y', { mtimeMs: 1, size: 1 });
+  await deleteTrackFile(client, root, `sessions/${SID}.md`);
+  assert.deepEqual(calls, [`read ${root}/sessions/${SID}.md`, `write ${root}/sessions/${SID}.md`, `delete ${root}/sessions/${SID}.md`]);
+  await assert.rejects(() => deleteTrackFile(client, root, 'sessions/x/y.md'), TrackPathError);
+  await assert.rejects(() => deleteTrackFile(client, root, 'track.json'), TrackPathError);
+});
+
+test('a summary\u2019s state: none, fresh, stale, edited, and a file with its own problem is not injected', () => {
+  assert.equal(historyStateOf(null), 'none');
+  assert.equal(historyStateOf(sessionFile('a')), 'fresh');
+  assert.equal(historyStateOf(sessionFile('a', { stale: true })), 'stale');
+  assert.equal(historyStateOf(sessionFile('a', { edited: true })), 'edited');
+  assert.equal(historyStateOf(sessionFile('a', { edited: true, stale: true })), 'edited');
+  assert.equal(historyStateOf(sessionFile('a', { injected: false, problem: 'too_large' })), 'not_injected');
+  assert.equal(historyStateOf(sessionFile('a', { injected: false })), 'not_injected');
+});
+
+test('history rows: members newest first, orphans apart, and off says "off" for every row', () => {
+  const members = [
+    { id: 'old', title: 'Old', modifiedAt: 100 },
+    { id: 'new', title: 'New', modifiedAt: 300 },
+    { id: 'none', title: 'Plain', modifiedAt: 200 },
+  ];
+  const files = [
+    sessionFile('old', { stale: true }),
+    sessionFile('new'),
+    sessionFile('gone', { member: false, injected: false, problem: 'orphan' }),
+    sessionFile('moved', { member: false }),
+  ];
+  const on = buildHistoryRows(members, files, true);
+  assert.deepEqual(on.rows.map((r) => r.sessionId), ['new', 'none', 'old']);
+  assert.deepEqual(on.rows.map((r) => r.shown), ['fresh', 'none', 'stale']);
+  assert.deepEqual(on.orphans.map((f) => f.session_id), ['gone', 'moved'], 'member:false is an orphan whatever its problem says');
+  assert.equal(on.rows.every((r) => r.file === null || r.file.member), true, 'an orphan is never a member\u2019s summary');
+
+  const off = buildHistoryRows(members, files, false);
+  assert.deepEqual(off.rows.map((r) => r.shown), ['off', 'off', 'off']);
+  assert.deepEqual(off.rows.map((r) => r.state), ['fresh', 'none', 'stale'], 'the real state is kept for the tooltip');
+});
+
+test('a member summary whose session is not in the saved list still gets a row', () => {
+  const { rows } = buildHistoryRows([], [sessionFile('hidden', { mtime_ms: 9_000 })], true);
+  assert.deepEqual(rows.map((r) => [r.sessionId, r.title, r.activeAtMs]), [['hidden', '', 9_000]]);
+});
+
+test('the column is hidden below 27, shown with a live 27 runtime, and read-only offline only when there is history', () => {
+  const base = { history_injection: false, session_file_count: 0, session_bytes: 0 };
+  assert.equal(trackHistoryVisible('ok', base), true);
+  assert.equal(trackHistoryVisible('old', { ...base, history_injection: true, session_file_count: 3 }), false);
+  assert.equal(trackHistoryVisible('offline', base), false);
+  assert.equal(trackHistoryVisible('offline', { ...base, session_file_count: 1 }), true);
+  assert.equal(trackHistoryVisible('offline', { ...base, history_injection: true }), true);
+  assert.equal(trackHistoryVisible('ok', undefined), true);
+  assert.equal(trackHistoryVisible('offline', undefined), false);
+});
+
+test('the history verbs are carried only by a runtime at 27', () => {
+  const facts = [
+    { key: 'a', wsKey: 'w', ready: true, protocol: 26 },
+    { key: 'b', wsKey: 'w', ready: true, protocol: 27 },
+  ];
+  assert.deepEqual(historyAvailability(facts, 'w', 'a'), { kind: 'ok', key: 'b' }, 'the focused one is too old, so the capable one carries it');
+  assert.deepEqual(historyAvailability(facts.slice(0, 1), 'w', 'a'), { kind: 'old' });
+  assert.deepEqual(historyAvailability([], 'w', null), { kind: 'offline' });
+  assert.deepEqual(historyAvailability([{ ...facts[1], ready: false }], 'w', 'b'), { kind: 'offline' });
+});
+
+test('the session\u2019s own handoff entry is greyed with a reason', () => {
+  const ok = { trackId: ID_A, trackStatus: 'active' as const, sessionId: SID, ready: true, protocol: 27 };
+  assert.deepEqual(handoffGate(ok), { ok: true });
+  assert.deepEqual(handoffGate({ ...ok, trackStatus: 'paused' }), { ok: true });
+  assert.deepEqual(handoffGate({ ...ok, trackId: null }), { ok: false, why: 'no_track' });
+  for (const status of ['archived', 'missing', 'broken', null] as const) {
+    assert.deepEqual(handoffGate({ ...ok, trackStatus: status }), { ok: false, why: 'track_state' });
+  }
+  assert.deepEqual(handoffGate({ ...ok, sessionId: null }), { ok: false, why: 'no_session' });
+  assert.deepEqual(handoffGate({ ...ok, ready: false }), { ok: false, why: 'offline' });
+  assert.deepEqual(handoffGate({ ...ok, protocol: 26 }), { ok: false, why: 'old' });
+  assert.deepEqual(handoffGate({ ...ok, protocol: 0 }), { ok: false, why: 'offline' });
+});
+
+test('enable_history / disable_history send only the track id, and nothing goes to a runtime below 27', async () => {
+  const sent = reset(P27);
+  const on = useApp.getState().trackAction('enable_history', { trackId: ID_A });
+  const msg = sent.k1.find((m) => m.t === 'track_action') as Record<string, unknown>;
+  assert.equal(msg.action, 'enable_history');
+  assert.equal(msg.track_id, ID_A);
+  assert.ok(!('session_id' in msg) && !('force' in msg) && !('title' in msg));
+  deliver('k1', { tracks: [track(ID_A, 'active', { history_injection: true })], changed: { track_id: ID_A, action: 'enable_history' }, request_id: msg.request_id });
+  assert.deepEqual(await on, { ok: true, trackId: ID_A });
+
+  const old = reset({ k1: 26, k2: 26, k3: 26 });
+  assert.deepEqual(await useApp.getState().trackAction('disable_history', { trackId: ID_A }), { ok: false, reason: 'old' });
+  assert.deepEqual(await useApp.getState().trackAction('summarize_session', { trackId: ID_A, sessionId: SID, force: false }), { ok: false, reason: 'old' });
+  assert.equal(old.k1.length, 0, 'a message a 26 runtime would answer with unknown_action is never sent');
+  // The lifecycle verbs still work there.
+  const pause = useApp.getState().trackAction('pause', { trackId: ID_A });
+  assert.equal(old.k1.at(-1)?.action, 'pause');
+  // 26 echoes request_id (25+), so the answer must name the request.
+  deliver('k1', { changed: { track_id: ID_A, action: 'pause' }, request_id: old.k1.at(-1)?.request_id });
+  assert.equal((await pause).ok, true);
+});
+
+test('a history verb is carried by a 27 session even when the focused one is older', async () => {
+  const sent = reset({ k1: 26, k2: 27, k3: 27 });
+  const pending = useApp.getState().trackAction('enable_history', { trackId: ID_A });
+  assert.equal(sent.k1.length, 0);
+  assert.equal(sent.k2.at(-1)?.action, 'enable_history');
+  deliver('k2', { changed: { track_id: ID_A, action: 'enable_history' }, request_id: sent.k2.at(-1)?.request_id });
+  assert.equal((await pending).ok, true);
+});
+
+test('summarize_session carries track_id, session_id, force and a request_id, and settles on the answer naming it', async () => {
+  const sent = reset(P27);
+  const act = (action: never, args: never) => useApp.getState().trackAction(action, args);
+  const pending = summarizeSession(act, ID_A, SID, false);
+  const msg = sent.k1.find((m) => m.t === 'track_action') as Record<string, unknown>;
+  assert.equal(msg.action, 'summarize_session');
+  assert.equal(msg.track_id, ID_A);
+  assert.equal(msg.session_id, SID);
+  assert.equal(msg.force, false, 'force is always on the message, and false unless the person agreed');
+  assert.equal(typeof msg.request_id, 'string');
+  // A list refresh's answer (no request_id) must not settle it.
+  deliver('k1', { tracks: [track(ID_A, 'active')] });
+  deliver('k1', {
+    tracks: [track(ID_A, 'active')],
+    changed: { track_id: ID_A, action: 'summarize_session', session_id: SID },
+    request_id: msg.request_id,
+  });
+  assert.deepEqual(await pending, { kind: 'ok' });
+});
+
+test('edited asks first; only a yes sends the request again with force: true', async () => {
+  const sent = reset(P27);
+  const act = (action: never, args: never) => useApp.getState().trackAction(action, args);
+  const first = summarizeSession(act, ID_A, SID, false);
+  const id1 = sent.k1.find((m) => m.t === 'track_action')?.request_id;
+  deliver('k1', { error: { code: 'edited', message: 'edited by hand' }, request_id: id1 });
+  assert.deepEqual(await first, { kind: 'edited' });
+  assert.equal(sent.k1.filter((m) => m.t === 'track_action').length, 1, 'nothing is re-sent until the person confirms');
+
+  const second = summarizeSession(act, ID_A, SID, true);
+  const actions = sent.k1.filter((m) => m.t === 'track_action');
+  assert.equal(actions.length, 2);
+  assert.equal(actions[1].force, true);
+  assert.notEqual(actions[1].request_id, id1);
+  deliver('k1', { changed: { track_id: ID_A, action: 'summarize_session', session_id: SID }, request_id: actions[1].request_id });
+  assert.deepEqual(await second, { kind: 'ok' });
+});
+
+test('busy is reported once and never retried', async () => {
+  const sent = reset(P27);
+  const act = (action: never, args: never) => useApp.getState().trackAction(action, args);
+  const pending = summarizeSession(act, ID_A, SID, false);
+  deliver('k1', { error: { code: 'busy', message: 'running' }, request_id: sent.k1.find((m) => m.t === 'track_action')?.request_id });
+  const outcome = await pending;
+  assert.equal(outcome.kind, 'busy');
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(sent.k1.filter((m) => m.t === 'track_action').length, 1);
+});
+
+test('the other new codes are failures with their own sentence', async () => {
+  const sent = reset(P27);
+  const act = (action: never, args: never) => useApp.getState().trackAction(action, args);
+  const { describeTrackFailure } = await import('@/components/track/useTracks');
+  const translate = ((key: string, params?: Record<string, string | number>) =>
+    (en as Record<string, string>)[key].replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? ''))) as never;
+  for (const code of ['not_member', 'empty', 'no_model', 'model']) {
+    const pending = summarizeSession(act, ID_A, SID, false);
+    const actions = sent.k1.filter((m) => m.t === 'track_action');
+    deliver('k1', { error: { code, message: 'because' }, request_id: actions.at(-1)?.request_id });
+    const outcome = await pending;
+    assert.equal(outcome.kind, 'failed', code);
+    if (outcome.kind === 'failed') {
+      const text = describeTrackFailure(translate, outcome.result);
+      assert.ok(!text.startsWith('The runtime refused'), `${code} has its own sentence`);
+      if (code === 'model') assert.match(text, /because/);
+    }
+  }
+});
+
+test('an unanswered summary is a failure after 180 seconds, and a lifecycle verb keeps its 10', () => {
+  assert.equal(SUMMARIZE_WAIT_MS, 180_000);
+  assert.deepEqual(classifySummarize({ ok: false, reason: 'timeout' }), 'failed');
+  assert.equal(classifySummarize({ ok: false, reason: 'refused', code: 'edited' }), 'edited');
+  assert.equal(classifySummarize({ ok: false, reason: 'refused', code: 'busy' }), 'busy');
+  assert.equal(classifySummarize({ ok: false, reason: 'refused', code: 'model' }), 'failed');
+  assert.equal(classifySummarize({ ok: true }), 'ok');
+});
+
+test('every history key has both languages', () => {
+  const enKeys = Object.keys(en).filter((key) => /^(track\.history\.|sb\.track\.handoff)/.test(key));
+  assert.ok(enKeys.length > 30);
   for (const key of enKeys) assert.ok((zh as Record<string, string>)[key] !== undefined, `${key} has no Chinese`);
 });

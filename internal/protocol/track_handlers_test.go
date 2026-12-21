@@ -36,6 +36,71 @@ func (s *trackStub) TrackBind(id string, unbind bool) map[string]any {
 		"bound": map[string]any{"id": id, "title": "t", "status": "active"}}
 }
 
+// summarizerStub adds the asynchronous verb (protocol 27).
+type summarizerStub struct {
+	trackStub
+	calls    [][3]any
+	refuse   bool
+	answered chan struct{}
+}
+
+func (s *summarizerStub) SummarizeSession(trackID, sessionID string, force bool, answer func(map[string]any)) map[string]any {
+	s.calls = append(s.calls, [3]any{trackID, sessionID, force})
+	if s.refuse {
+		return map[string]any{"tracks": []any{}, "detail": nil, "changed": nil,
+			"error": map[string]any{"code": "busy", "message": "x"}}
+	}
+	go func() {
+		answer(map[string]any{"tracks": []any{}, "detail": nil, "error": nil,
+			"changed": map[string]any{"track_id": trackID, "action": "summarize_session", "session_id": sessionID}})
+		close(s.answered)
+	}()
+	return nil
+}
+
+func TestSummarizeSessionAnswersLaterWithTheRequestID(t *testing.T) {
+	runtime := &summarizerStub{answered: make(chan struct{})}
+	output := &safeBuffer{}
+	server := NewServer(OpenStreams(strings.NewReader(""), output), Bootstrap{})
+	server.Attach(runtime)
+	server.Dispatch(map[string]any{"v": VERSION, "t": InTrackAction, "action": "summarize_session",
+		"track_id": "tr-aaaa-bbbbbb", "session_id": "s1", "force": true, "request_id": "r-9"})
+	<-runtime.answered
+	message := onlyMessage(t, output.String())
+	if kind, _ := String(message, "kind"); kind != UITrack || message["request_id"] != "r-9" {
+		t.Fatalf("got %v", message)
+	}
+	if len(runtime.calls) != 1 || runtime.calls[0] != [3]any{"tr-aaaa-bbbbbb", "s1", true} {
+		t.Errorf("calls = %v", runtime.calls)
+	}
+	if len(runtime.actions) != 0 {
+		t.Errorf("summarize went through TrackAction: %v", runtime.actions)
+	}
+}
+
+func TestSummarizeSessionRefusalIsImmediateAndForceMustBeABool(t *testing.T) {
+	runtime := &summarizerStub{refuse: true}
+	message := onlyMessage(t, driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackAction,
+		"action": "summarize_session", "track_id": "tr-aaaa-bbbbbb", "session_id": "s1", "request_id": "r-1"}))
+	if errorWire, _ := message["error"].(map[string]any); errorWire["code"] != "busy" || message["request_id"] != "r-1" {
+		t.Fatalf("got %v", message)
+	}
+	bad := onlyMessage(t, driveServer(t, &summarizerStub{}, map[string]any{"v": VERSION, "t": InTrackAction,
+		"action": "summarize_session", "track_id": "tr-aaaa-bbbbbb", "session_id": "s1", "force": "yes"}))
+	assertNotice(t, bad, "track")
+}
+
+// A runtime without the capability answers through TrackAction, which says
+// unknown_action: what a runtime below 27 says.
+func TestSummarizeSessionWithoutTheCapabilityFallsThrough(t *testing.T) {
+	runtime := &trackStub{}
+	onlyMessage(t, driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackAction,
+		"action": "summarize_session", "track_id": "tr-aaaa-bbbbbb", "session_id": "s1"}))
+	if len(runtime.actions) != 1 || runtime.actions[0][0] != "summarize_session" {
+		t.Fatalf("actions = %v", runtime.actions)
+	}
+}
+
 func assertNotice(t *testing.T, message map[string]any, code string) {
 	t.Helper()
 	if TypeOf(message) != OutNotice {
@@ -219,7 +284,7 @@ func TestTheTrackMessagesSatisfyTheirSchemas(t *testing.T) {
 		"id": "tr-aaaa-bbbbbb", "title": "t", "status": "active",
 		"created_at_ms": int64(1), "updated_at_ms": int64(2), "archived_at_ms": int64(0),
 		"context_file_count": 1, "context_bytes": int64(5), "resource_file_count": 0, "resource_bytes": int64(0),
-		"broken": "",
+		"broken": "", "history_injection": true, "session_file_count": 1, "session_bytes": int64(9),
 	}
 	live := map[string]any{
 		"v": VERSION, "t": OutUI, "kind": UITrack,
@@ -230,6 +295,15 @@ func TestTheTrackMessagesSatisfyTheirSchemas(t *testing.T) {
 	live["error"] = map[string]any{"code": "bad_state", "message": "x"}
 	live["detail"] = map[string]any{"id": "tr-aaaa-bbbbbb", "root": ".tudouni/tracks/tr-aaaa-bbbbbb"}
 	checkMessage(t, outbound["ui"], live)
+	live["error"] = nil
+	live["changed"] = map[string]any{"track_id": "tr-aaaa-bbbbbb", "action": "summarize_session", "session_id": "s"}
+	live["detail"] = map[string]any{"id": "tr-aaaa-bbbbbb",
+		"session_files": []any{map[string]any{"path": "sessions/s.md", "session_id": "s", "messages": -1, "problem": ""}},
+		"history_budget": map[string]any{"used": 0, "limit": 8000, "estimated": true, "over": false}}
+	checkMessage(t, outbound["ui"], live)
+	summarizeIn := map[string]any{"v": VERSION, "t": InTrackAction, "action": "summarize_session",
+		"track_id": "tr-aaaa-bbbbbb", "session_id": "s", "force": false, "request_id": "r"}
+	checkMessage(t, inbound[InTrackAction], summarizeIn)
 
 	init := map[string]any{"v": VERSION, "t": OutInit, "protocol": PROTOCOL}
 	for key, value := range sampleInitFields() {

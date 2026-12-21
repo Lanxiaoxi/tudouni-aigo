@@ -219,7 +219,10 @@ func (s *Store) Create(title string, now time.Time) (Track, error) {
 		if err := os.Mkdir(stage, 0o755); err != nil {
 			return Track{}, newError(CodeIO, "could not create the Track directory: %v", err)
 		}
-		track := Track{Schema: SchemaVersion, ID: id, Title: title, Status: StatusActive, CreatedAtMs: stamp, UpdatedAtMs: stamp}
+		// A new Track writes the history switch explicitly on; only a record
+		// without the field (older runtime) reads as off.
+		track := Track{Schema: SchemaVersion, ID: id, Title: title, Status: StatusActive, CreatedAtMs: stamp, UpdatedAtMs: stamp,
+			HistoryInjection: true}
 		failure := firstError(
 			os.Mkdir(filepath.Join(stage, ContextDir), 0o755),
 			os.Mkdir(filepath.Join(stage, FilesDir), 0o755),

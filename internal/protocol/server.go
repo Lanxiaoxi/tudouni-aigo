@@ -280,6 +280,19 @@ type TrackService interface {
 	TrackBind(trackID string, unbind bool) map[string]any
 }
 
+// TrackSummarizer is what a runtime must provide for `track_action` with
+// `action: summarize_session` (protocol 27). Optional: a runtime without it
+// answers `unknown_action`, which is what a runtime below 27 says.
+//
+// The generation takes seconds, so it must not hold the read loop. A non-nil
+// return is an immediate answer (a refusal found before any model call); nil
+// means `answer` will be called exactly once, from another goroutine, with the
+// body that ends the request. Either way the body is a `ui(track)` minus the
+// envelope.
+type TrackSummarizer interface {
+	SummarizeSession(trackID, sessionID string, force bool, answer func(map[string]any)) map[string]any
+}
+
 // OpeningNoticer hands over the sentences about how a session was started (today: a
 // `--track` that could not be honoured), once, right after `init`. Optional.
 type OpeningNoticer interface {

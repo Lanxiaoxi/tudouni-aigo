@@ -22,7 +22,23 @@ import (
 const (
 	SystemFileName  = "system.zh.md"
 	CompactFileName = "compact.zh.md"
+	// TrackHandoffFileName is the system prompt of a Track handoff summary
+	// (docs/design/track-contract-3.md section 4).
+	TrackHandoffFileName = "track-handoff.zh.md"
 )
+
+//go:embed track-handoff.zh.md
+var embeddedTrackHandoff string
+
+// TrackHandoff returns the prompt that writes a session's handoff summary for
+// the other sessions of its Track. `{{SUMMARY_TARGET_RUNES}}` is left for the
+// caller to fill in.
+func TrackHandoff() string {
+	if text, ok := readOverride(TrackHandoffFileName); ok {
+		return text
+	}
+	return embeddedTrackHandoff
+}
 
 //go:embed system.zh.md
 var embeddedSystem string

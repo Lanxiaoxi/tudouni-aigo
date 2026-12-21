@@ -29,6 +29,20 @@ const (
 	// MaxTitleRunes bounds a Track title. It is quoted in every request of every
 	// member session, so it has to be short enough to be a name.
 	MaxTitleRunes = 80
+
+	// HistoryTokenBudget is the session-history section (the third part), in
+	// estimated tokens, counted apart from InjectionTokenBudget.
+	HistoryTokenBudget = 8000
+	// MaxListedSessions is how many member sessions the history directory lists.
+	MaxListedSessions = 50
+	// MaxSessionSummaryBytes is the size of one handoff summary file (32 KiB).
+	// A bigger one keeps its directory line and loses its body.
+	MaxSessionSummaryBytes = 32768
+	// MaxSessionFiles is how many files of `sessions/` are looked at.
+	MaxSessionFiles = 200
+	// SummaryTargetRunes is the length the handoff prompt asks for. The runtime
+	// does not cut what comes back.
+	SummaryTargetRunes = 800
 )
 
 const (

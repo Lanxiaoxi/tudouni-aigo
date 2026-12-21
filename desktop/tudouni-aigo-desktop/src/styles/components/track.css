@@ -514,6 +514,140 @@
   color: var(--fg);
 }
 
+/* ---------------- session history (the third column) ---------------- */
+
+.trk-hist-switch {
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.trk-hist-budget {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* Injection off: the bar is drawn but greyed, since none of it reaches a request. */
+.trk-hist-budget.is-off {
+  opacity: 0.55;
+}
+
+.trk-hist-bar {
+  flex: 0 0 96px;
+  height: 4px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-muted);
+  overflow: hidden;
+}
+
+.trk-hist-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.trk-hist-bar.is-over > span {
+  background: var(--warning-text);
+}
+
+.trk-hist-budget.is-off .trk-hist-bar > span {
+  background: var(--fg-faint);
+}
+
+.trk-hist-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 var(--space-1);
+  list-style: none;
+}
+
+.trk-hist-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.trk-hist-row:hover {
+  background: var(--lb-hover);
+}
+
+.trk-hist-row.is-selected {
+  background: var(--lb-selected);
+}
+
+.trk-hist-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-compact);
+}
+
+.trk-hist-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-secondary);
+}
+
+.trk-hist-state {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-muted);
+  font-size: var(--text-caption);
+  color: var(--fg-muted);
+}
+
+.trk-hist-state.is-fresh {
+  background: var(--accent-subtle);
+  color: var(--accent-tint-text);
+}
+
+.trk-hist-state.is-stale,
+.trk-hist-state.is-edited,
+.trk-hist-state.is-not_injected {
+  background: var(--warning-subtle);
+  color: var(--warning-text);
+}
+
+.trk-hist-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+}
+
+.trk-hist .lb-icon.is-armed,
+.trk-hist .lb-icon.is-armed:hover:not(:disabled) {
+  color: var(--destructive-text);
+  background: var(--destructive-subtle);
+}
+
+.trk-hist-orphans {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.trk-hist-sub {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
+.trk-hist-subhint {
+  padding: 0 var(--space-3) var(--space-1);
+}
+
 /* ---------------- the Tracks board ---------------- */
 
 .trk-search {

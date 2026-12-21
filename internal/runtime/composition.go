@@ -394,6 +394,8 @@ func OpenRuntime(options Options) (*Runtime, error) {
 	// The Track injector reads the workspace's `.tudouni/tracks` on every request;
 	// it holds no Track state of its own beyond a render cache.
 	runtimeValue.Tracks = track.NewInjector(track.NewStore(workspace.Root()))
+	// Membership for the session-history section is read from the session store.
+	runtimeValue.Tracks.AttachSessions(runtimeValue.Store)
 	runtimeValue.openingNotices = options.OpeningNotices
 	// A resumed session comes back with its binding in metadata, so the reporting
 	// tool has to be registered here too, not only when a `ticket_bind` arrives.

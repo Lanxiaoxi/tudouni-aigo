@@ -43,7 +43,7 @@ func (r *Runtime) trackNote() string {
 	if !ok {
 		return ""
 	}
-	rendered := r.Tracks.Render(ref.ID)
+	rendered := r.Tracks.RenderFor(ref.ID, r.SessionIDValue)
 	switch rendered.State {
 	case track.RenderMissing:
 		r.dropMissingTrack(ref.ID)
@@ -190,7 +190,9 @@ func (r *Runtime) trackDetail(id string) (map[string]any, error) {
 		}
 		return nil, err
 	}
-	return inspection.Wire(), nil
+	// The detail is drawn as this session sees it: its own summary row is a
+	// member's, and `injection_text` is what its own requests carry.
+	return r.Tracks.DetailWire(inspection, r.SessionIDValue), nil
 }
 
 // TrackList implements protocol.TrackService.
@@ -275,6 +277,18 @@ func (r *Runtime) runTrackAction(action track.Action, id, title string) (string,
 			return "", err
 		}
 		return id, nil
+	case track.ActionEnableHistory, track.ActionDisableHistory:
+		if err := needID(); err != nil {
+			return "", err
+		}
+		if _, err := store.SetHistory(id, action == track.ActionEnableHistory, now); err != nil {
+			return "", err
+		}
+		return id, nil
+	case track.ActionSummarizeSession:
+		// Asynchronous, so it never reaches this synchronous path: the protocol
+		// layer routes it to SummarizeSession.
+		return "", &track.Error{Code: track.CodeBadRequest, Message: "summarize_session is answered asynchronously"}
 	default:
 		return "", &track.Error{Code: track.CodeUnknownAction,
 			Message: "unknown Track action; expected one of the documented verbs"}

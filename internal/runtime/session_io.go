@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Lanxiaoxi/tudouni-aigo/internal/audit"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/i18n"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/skills"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/state"
@@ -271,7 +272,25 @@ func (r *Runtime) RunTurn(ctx context.Context, text string) (string, error) {
 	// collaboration preference is found.
 	r.recallForTurn(text)
 	r.beginTicketTurn()
+	defer r.claimTurnLock()()
 	return r.Agent.RunMessages(ctx, r.turnMessages(text))
+}
+
+// claimTurnLock takes this session's turn lock for one turn and returns its
+// release (track-contract-3 section 5). The lock only tells another process that
+// this session is busy; failing to take it never stops the turn, and is recorded
+// once in the audit log.
+func (r *Runtime) claimTurnLock() func() {
+	if r.Store == nil || r.SessionIDValue == "" {
+		return func() {}
+	}
+	lk, err := r.Store.ClaimTurn(r.SessionIDValue)
+	if err != nil {
+		r.onEvent(audit.Event(audit.KindTurnLockFailed, r.SessionIDValue, "", 0,
+			map[string]any{"error": err.Error()}))
+		return func() {}
+	}
+	return lk.Release
 }
 
 // SetAutopilot implements protocol.Runtime.
@@ -289,6 +308,10 @@ func (r *Runtime) Close() error {
 	// `shutdown` rather than `switch` because this method cannot tell the two apart
 	// — see `CloseForSwitch`, which the protocol layer calls instead when it does.
 	r.fireSessionEnd(hookReasonShutdown)
+
+	// A handoff summary in flight is dropped: its temporary file is never
+	// renamed, so no half summary reaches disk (track-contract-3 section 4).
+	r.summaries.stop()
 
 	if r.Jobs != nil {
 		if err := r.Jobs.Close(); err != nil {

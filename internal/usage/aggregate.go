@@ -119,7 +119,8 @@ func Aggregate(path string, now time.Time) (Report, error) {
 		// A suggestion row is spend, not a turn: its tokens and its call count,
 		// but it neither adds a turn nor competes for the longest one. Counting
 		// it would double the turn count of every session that drew buttons.
-		isTurn := stringOf(row["kind"]) != KindSuggestion
+		kind := stringOf(row["kind"])
+		isTurn := kind != KindSuggestion && kind != KindTrackSummary
 		if isTurn {
 			report.Turns++
 			if duration := int64Of(row["duration_ms"]); duration > report.LongestRunMs {
