@@ -174,6 +174,77 @@ func TestContextPartsOfAPlainExchange(t *testing.T) {
 	}
 }
 
+// TestToolDefinitionsArePriced pins that the schemas sent beside the messages
+// show up as their own part, add up with the rest, and reach the budget's fixed
+// overhead (so Calibrate compares like with like).
+func TestToolDefinitionsArePriced(t *testing.T) {
+	manager := context.NewManager(context.OpenArtifactStore(filepath.Join(t.TempDir(), "a"), nil),
+		nil, context.NewBudget(nil), nil)
+	session := state.NewEmptySession("s")
+	session.Append(map[string]any{"role": "system", "content": "short prompt"})
+	session.Append(map[string]any{"role": "user", "content": "hello there"})
+
+	registry := tools.NewRegistry()
+	if err := registry.Register(tools.Tool{
+		Name:        "lookup",
+		Description: stringOf('d', 2_000),
+		Schema:      map[string]any{"type": "object", "properties": map[string]any{}},
+		Risk:        security.RiskLow,
+	}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	agent := New(Config{
+		Chat:     &fakeModel{},
+		Tools:    registry,
+		Policy:   security.NewPolicy(),
+		Session:  session,
+		Context:  manager,
+		MaxSteps: 1,
+	})
+
+	parts := agent.ContextParts()
+	sum, toolTokens := 0, 0
+	for _, part := range parts {
+		sum += part.Tokens
+		if part.Key == PartTools {
+			toolTokens = part.Tokens
+		}
+	}
+	if toolTokens < 400 {
+		t.Fatalf("a 2000-character tool description priced at %d tokens: %v", toolTokens, parts)
+	}
+	if sum != agent.Measure() {
+		t.Fatalf("the parts add up to %d but Measure says %d", sum, agent.Measure())
+	}
+
+	// The budget's own estimate (what Calibrate compares against prompt_tokens)
+	// has to carry the same share: compare against an identical agent without
+	// the tool.
+	agent.Payload()
+	withTools := manager.LastEstimate
+
+	bare := context.NewManager(context.OpenArtifactStore(filepath.Join(t.TempDir(), "b"), nil),
+		nil, context.NewBudget(nil), nil)
+	plain := New(Config{
+		Chat:     &fakeModel{},
+		Tools:    tools.NewRegistry(),
+		Policy:   security.NewPolicy(),
+		Session:  session,
+		Context:  bare,
+		MaxSteps: 1,
+	})
+	plain.Payload()
+	if got := withTools - bare.LastEstimate; got != toolTokens {
+		t.Fatalf("the budget's estimate grew by %d for tools priced at %d", got, toolTokens)
+	}
+	// And the whole request: what the budget estimated is what Measure reports,
+	// so Calibrate compares the same request on both sides.
+	if withTools != agent.Measure() {
+		t.Fatalf("the budget estimated %d for a request Measure prices at %d", withTools, agent.Measure())
+	}
+}
+
 func stringOf(ch rune, n int) string {
 	out := make([]rune, n)
 	for i := range out {

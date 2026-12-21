@@ -325,7 +325,7 @@ func (m *Manager) Stats() map[string]any {
 			dynamic++
 		}
 	}
-	return map[string]any{
+	stats := map[string]any{
 		"artifacts":        m.Store.Len(),
 		"items":            len(live),
 		"compact":          len(live),
@@ -342,7 +342,18 @@ func (m *Manager) Stats() map[string]any {
 		// compacted" is a fact about the session, and this layer does not know
 		// what the history looks like.
 		"compact_threshold": m.Budget.CompactThreshold(),
+		"calibration":       m.Budget.Factor(),
 	}
+	// The last calibration pair: one request's estimate and the provider's
+	// measurement of that same request. It is the honest "how far off is the
+	// estimator" figure — estimated_tokens above describes the request being
+	// built now, and comparing it with the previous call's prompt_tokens mixes
+	// two different requests.
+	if estimated, measured, ok := m.Budget.Sample(); ok {
+		stats["sample_estimated"] = estimated
+		stats["sample_measured"] = measured
+	}
+	return stats
 }
 
 // ShouldCompact answers "is it time to think about compacting", not "can it be

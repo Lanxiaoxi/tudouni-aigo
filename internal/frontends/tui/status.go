@@ -144,6 +144,18 @@ func (m model) statusScreen(payload map[string]any) []renderLine {
 			add(i18n.T("status.kv.budget"), i18n.T("status.budget.no_window",
 				"used", stateTokensText(estimate)))
 		}
+		// The estimator's error, from one request's own pair. Comparing the
+		// budget row with the context row above would mix two requests: the
+		// estimate is of the payload being built now, the measurement of the
+		// previous one.
+		sampleEstimated, okEstimated := intOrNil(ledger["sample_estimated"])
+		sampleMeasured, okMeasured := intOrNil(ledger["sample_measured"])
+		if okEstimated && okMeasured && sampleEstimated > 0 {
+			add(i18n.T("status.kv.calibration"), i18n.T("status.calibration.value",
+				"estimated", stateTokensText(sampleEstimated),
+				"measured", stateTokensText(sampleMeasured),
+				"error", fmt.Sprintf("%+.1f", (float64(sampleMeasured)/float64(sampleEstimated)-1)*100)))
+		}
 	}
 
 	// Money. The cache rate is the one number that explains why two identical

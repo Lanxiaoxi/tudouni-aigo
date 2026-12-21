@@ -1,6 +1,12 @@
 import { LoaderCircle, X } from 'lucide-react';
 import { COMPACT_PENDING } from '@/state/entries';
-import { useApp } from '@/state/store';
+import { useApp, useSessionField } from '@/state/store';
+import {
+  EMPTY_TIMELINE,
+  lastDelta,
+  type ContextTimeline,
+  type TimelineFlag,
+} from '@/state/contextTimeline';
 import { useT } from '@/i18n/useT';
 import type { TKey, Translate } from '@/i18n';
 import { Badge, RiskTag } from '@/components/ui/kit';
@@ -283,11 +289,26 @@ export function ContextBlock({ p }: { p: UiContextMsg }) {
   // usual session has no images and no compaction at all.
   const parts = (feature?.parts ?? []).filter((part) => part.tokens > 0);
   const total = parts.reduce((sum, part) => sum + part.tokens, 0);
+  // The estimator's error, from one request's own pair (`Budget.Sample`).
+  const sampleEstimated = typeof ledger.sample_estimated === 'number' ? ledger.sample_estimated : null;
+  const sampleMeasured = typeof ledger.sample_measured === 'number' ? ledger.sample_measured : null;
 
   return (
     <>
       {parts.length > 0 ? (
         <ContextShares parts={parts} used={used} window={window} total={total} />
+      ) : null}
+
+      <ContextTimelineView />
+
+      {sampleEstimated !== null && sampleMeasured !== null && sampleEstimated > 0 ? (
+        <div className="caption muted mono ctx-calibration">
+          {t('inblock.context.calibration', {
+            estimated: formatTokens(sampleEstimated),
+            measured: formatTokens(sampleMeasured),
+            error: formatSigned((sampleMeasured / sampleEstimated - 1) * 100, 1) + '%',
+          })}
+        </div>
       ) : null}
 
       <GroupTable title="ledger" rows={flatten(ledger)} />
@@ -426,6 +447,7 @@ const PART_TONE: Record<string, string> = {
   commands: 'var(--ctx-commands)',
   search: 'var(--ctx-search)',
   images: 'var(--ctx-images)',
+  tools: 'var(--ctx-defs)',
 };
 
 /** The part labels. A key that is not in here is drawn as the key itself. */
@@ -439,11 +461,109 @@ const PART_LABEL: Record<string, TKey> = {
   commands: 'inblock.part.commands',
   search: 'inblock.part.search',
   images: 'inblock.part.images',
+  tools: 'inblock.part.tools',
 };
 
 function partLabel(key: string, t: Translate): string {
   const label = PART_LABEL[key];
   return label === undefined ? key : t(label);
+}
+
+function formatSigned(value: number, digits = 0): string {
+  const text = Math.abs(value).toFixed(digits);
+  return value > 0 ? `+${text}` : value < 0 ? `−${text}` : text;
+}
+
+function signedTokens(value: number): string {
+  return value > 0 ? `+${formatTokens(value)}` : value < 0 ? `−${formatTokens(-value)}` : '±0';
+}
+
+const FLAG_LABEL: Record<TimelineFlag, TKey> = {
+  compacted: 'inblock.timeline.flag.compacted',
+  degraded: 'inblock.timeline.flag.degraded',
+  model: 'inblock.timeline.flag.model',
+};
+
+/**
+ * One column per successful model call in this window: the stacked estimated
+ * parts, and a tick at the provider's measured prompt tokens. Every column
+ * shares one scale (the tallest of estimate and measurement), so heights can
+ * be compared across requests. Above it, the last request against the one
+ * before it.
+ *
+ * Reads the store rather than the message: the points come from `model_call`
+ * events, which `ui(context)` does not carry.
+ */
+export function ContextTimelineView({ timeline: given }: { timeline?: ContextTimeline } = {}) {
+  const t = useT();
+  const stored = useSessionField((rt) => rt.contextTimeline, EMPTY_TIMELINE);
+  const timeline = given ?? stored;
+  const points = timeline.points;
+  if (points.length === 0) return null;
+
+  const scale = Math.max(1, ...points.map((p) => Math.max(p.estimated, p.measured ?? 0)));
+  const delta = lastDelta(timeline);
+
+  return (
+    <div className="ctx-timeline">
+      <div className="ctx-head">
+        <span className="caption strong">{t('inblock.timeline.title', { n: points.length })}</span>
+        {delta !== null ? (
+          <span className="ctx-delta mono" title={t('inblock.timeline.deltaHint')}>
+            {signedTokens(delta.total)}
+            {delta.added.length > 0
+              ? ` · ${t('inblock.timeline.added', { n: delta.added.length })}`
+              : ''}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="ctx-tl-bars" role="img" aria-label={t('inblock.timeline.title', { n: points.length })}>
+        {points.map((point, index) => {
+          const title = [
+            `#${index + 1} · ${t('inblock.timeline.estimated')} ${formatTokens(point.estimated)}`,
+            point.measured === null ? '' : `${t('inblock.timeline.measured')} ${formatTokens(point.measured)}`,
+            point.model ?? '',
+            ...point.flags.map((flag) => t(FLAG_LABEL[flag])),
+          ]
+            .filter((line) => line !== '')
+            .join('\n');
+          return (
+            <div className="ctx-tl-col" key={`${point.runId}:${point.step}:${index}`} title={title}>
+              {point.flags.length > 0 ? (
+                <i className={`ctx-tl-flag is-${point.flags[0]}`} aria-hidden />
+              ) : null}
+              <div
+                className="ctx-tl-stack"
+                style={{ height: `${(point.estimated / scale) * 100}%` }}
+              >
+                {point.parts.map((part) => (
+                  <span
+                    key={part.key}
+                    style={{ flexGrow: part.tokens, background: PART_TONE[part.key] ?? 'var(--fg-faint)' }}
+                  />
+                ))}
+              </div>
+              {point.measured !== null ? (
+                <i className="ctx-tl-measured" style={{ bottom: `${(point.measured / scale) * 100}%` }} aria-hidden />
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      {delta !== null && delta.parts.length > 0 ? (
+        <ul className="ctx-delta-rows">
+          {delta.parts.slice(0, 4).map((part) => (
+            <li key={part.key} className="caption mono">
+              <i className="ctx-dot" style={{ background: PART_TONE[part.key] ?? 'var(--fg-faint)' }} aria-hidden />
+              {partLabel(part.key, t)} {signedTokens(part.delta)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
 }
 
 

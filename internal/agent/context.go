@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -191,7 +192,14 @@ func (a *Agent) Payload() []map[string]any {
 	}
 	a.Context.SetNotes(notes)
 
-	fixed := a.fixedFrom(costs)
+	// The tool definitions ride beside the messages in every request and the
+	// provider's prompt_tokens counts them, so they are part of what cannot be
+	// degraded. Leaving them out made Calibrate attribute their cost to the
+	// history, inflating the factor by however many tools (MCP servers) are on.
+	// The system prompt likewise: the per-message costs skip it (Measure prices
+	// it on its own), so without it here the estimate Calibrate divides by was
+	// short by the whole prompt while the measurement included it.
+	fixed := a.fixedFrom(costs) + a.toolSchemaTokens() + a.systemPromptTokens()
 	degraded := a.Context.Fit(renderer.RenderItem, fixed)
 	if len(degraded) > 0 {
 		changes := make([]any, 0, len(degraded))
@@ -434,18 +442,55 @@ func (a *Agent) Measure() int {
 	//    summary, and the pictures a user message carries).
 	total += a.FixedPayloadTokens()
 	// 3) The system prompt: neither an artifact nor part of the fixed overhead.
-	if len(messages) > 0 && messages[0]["role"] == "system" {
-		system := content.Parse(messages[0]["content"]).TextOf()
-		total += context.MessageOverhead + budget.Tokens(system)
-	}
+	total += a.systemPromptTokens()
 	// 4) The trailing note (no overlap with the fixed overhead — it never enters
 	//    session.Messages).
 	if note := a.noteText(); note != "" {
 		total += context.MessageOverhead + budget.Tokens(note)
 	}
+	// 5) The tool definitions: sent with every request, outside the messages.
+	total += a.toolSchemaTokens()
 	// The summary is already counted inside the fixed overhead, which is the only
 	// place that counts it.
 	return total
+}
+
+// systemPromptTokens prices the system prompt, the one message the per-message
+// costs skip. One function so Payload's budget, Measure and the breakdown price
+// it identically.
+func (a *Agent) systemPromptTokens() int {
+	if a.Context == nil {
+		return 0
+	}
+	messages := a.Session.MessagesSnapshot()
+	if len(messages) == 0 || messages[0]["role"] != "system" {
+		return 0
+	}
+	system := content.Parse(messages[0]["content"]).TextOf()
+	return context.MessageOverhead + a.Context.Budget.Tokens(system)
+}
+
+// toolSchemaTokens prices the tool definitions this request sends.
+//
+// They are estimated from their JSON form: providers re-render them into their
+// own template, so the count is approximate, but the calibration factor covers
+// the difference — what it cannot cover is a share that is missing entirely.
+// Measured every call rather than cached: the registry changes when an MCP
+// server connects or code_explore is toggled, and marshalling a few dozen
+// schemas is noise beside one model round trip.
+func (a *Agent) toolSchemaTokens() int {
+	if a.Context == nil || a.Tools == nil {
+		return 0
+	}
+	schemas := a.toolSchemas()
+	if len(schemas) == 0 {
+		return 0
+	}
+	raw, err := json.Marshal(schemas)
+	if err != nil {
+		return 0
+	}
+	return a.Context.Budget.Tokens(string(raw))
 }
 
 // ContextPart is one named share of a request's estimated tokens.
@@ -474,6 +519,9 @@ const (
 	PartCommands    = "commands"
 	PartSearch      = "search"
 	PartImages      = "images"
+	// PartTools is the tool definitions (function schemas) sent beside the
+	// messages. It can be the largest share with many MCP servers connected.
+	PartTools = "tools"
 )
 
 // ContextParts decomposes Measure into named parts, largest first.
@@ -495,7 +543,7 @@ func (a *Agent) ContextParts() []ContextPart {
 	totals := map[string]int{}
 	order := []string{
 		PartSystem, PartMessages, PartToolResults, PartSummary, PartNote,
-		PartFiles, PartCommands, PartSearch, PartImages,
+		PartFiles, PartCommands, PartSearch, PartImages, PartTools,
 	}
 	add := func(key string, tokens int) {
 		if tokens > 0 {
@@ -556,13 +604,11 @@ func (a *Agent) ContextParts() []ContextPart {
 
 		// 3) The system prompt and the trailing note, exactly as `Measure`
 		//    prices them.
-		if len(messages) > 0 && messages[0]["role"] == "system" {
-			system := content.Parse(messages[0]["content"]).TextOf()
-			add(PartSystem, context.MessageOverhead+budget.Tokens(system))
-		}
+		add(PartSystem, a.systemPromptTokens())
 		if note := a.noteText(); note != "" {
 			add(PartNote, context.MessageOverhead+budget.Tokens(note))
 		}
+		add(PartTools, a.toolSchemaTokens())
 	}
 
 	parts := make([]ContextPart, 0, len(order))

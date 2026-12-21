@@ -808,6 +808,11 @@ func (a *Agent) loop(ctx context.Context) (string, error) {
 
 func (a *Agent) completeWithRetry(ctx context.Context) (model.ModelResponse, error) {
 	payload := a.Payload()
+	// The request's composition, taken at the instant the payload was built so
+	// the parts describe exactly what this call sent. It rides on the call's
+	// audit record (see reportAttempt), which is what lets a timeline set each
+	// request's estimated shares beside the provider's measured prompt_tokens.
+	composition := a.requestComposition()
 
 	options := model.CompleteOptions{}
 	// Handed to the adapter as well: a stream in flight has to be dropped at the
@@ -862,7 +867,7 @@ func (a *Agent) completeWithRetry(ctx context.Context) (model.ModelResponse, err
 		Ctx:        ctx,
 		BeforeEach: beforeAttempt,
 		OnAttempt: func(attempt Attempt) {
-			a.reportAttempt(attempt)
+			a.reportAttempt(attempt, composition)
 			if attempt.Status == "ok" && attempt.Response != nil && attempt.Response.StreamChunks > 0 {
 				streamed = true
 			}
@@ -933,12 +938,39 @@ func assistantMessage(response model.ModelResponse) map[string]any {
 	return message
 }
 
-func (a *Agent) reportAttempt(attempt Attempt) {
+// requestComposition is the estimate and its named parts for the payload just
+// built, or nil without a context layer.
+//
+// `estimated_tokens` is the budget's own LastEstimate — the number Calibrate
+// divides the measurement by — so a reader comparing it with prompt_tokens sees
+// the same pair the calibration saw.
+func (a *Agent) requestComposition() map[string]any {
+	if a.Context == nil {
+		return nil
+	}
+	parts := a.ContextParts()
+	rows := make([]any, 0, len(parts))
+	for _, part := range parts {
+		rows = append(rows, map[string]any{"key": part.Key, "tokens": part.Tokens})
+	}
+	return map[string]any{
+		"estimated_tokens": a.Context.LastEstimate,
+		"parts":            rows,
+	}
+}
+
+func (a *Agent) reportAttempt(attempt Attempt, composition map[string]any) {
 	data := map[string]any{
 		"attempt":     attempt.Number,
 		"status":      attempt.Status,
 		"duration_ms": attempt.DurationMs,
 		"model":       a.Chat.ModelName(),
+	}
+	// Only the attempt that got through carries the composition: a retry resends
+	// the same payload, and stamping every failed attempt would draw one request
+	// as several bars on a timeline.
+	if attempt.Status == "ok" && composition != nil {
+		data["context"] = composition
 	}
 	if attempt.Error != "" {
 		data["error"] = firstN(attempt.Error, AuditPreviewLimit)

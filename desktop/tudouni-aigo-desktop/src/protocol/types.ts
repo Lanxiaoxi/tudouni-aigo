@@ -1529,7 +1529,8 @@ export interface ContextLedger {
  * One named share of the request's estimated tokens.
  *
  * The keys are a closed set the runtime owns — `system`, `messages`,
- * `toolResults`, `summary`, `note`, `files`, `commands`, `search`, `images` —
+ * `toolResults`, `summary`, `note`, `files`, `commands`, `search`, `images`,
+ * `tools` (the function definitions sent beside the messages) —
  * and they arrive **untranslated**: wording is the interface's job, so a
  * language change never moves a protocol field. An unknown key must still be
  * drawn (the runtime can grow one before this file knows about it); see

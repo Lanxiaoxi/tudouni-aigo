@@ -9,6 +9,7 @@
  */
 import { type CodeIntelSnapshot, type HooksSnapshot, type MemoryConfig, type MemorySnapshot, type ModelAlias, type PermissionRequestMsg, type PermissionScope, type ProbeEffortSnapshot, type QuestionRequestMsg, type SkillCatalogRow, type SshRow, type TicketBindAttachment, type UiContextMsg } from '@/protocol/types';
 import { type CallUsage, type Entry, type NoteEntry } from '@/state/entries';
+import type { ContextTimeline } from '@/state/contextTimeline';
 import { type SessionTrack, type VmCompaction, type VmContext, type VmInitTool, type VmMcp, type VmModel, type VmSessionListItem, type VmSkill, type VmState, type VmStatus, type VmTool } from '@/runtime/adapt';
 import { type Annotation, type AttachedFile, type LongPaste, type PastedImage, type PendingFile, type PendingImage } from '@/runtime/paste';
 import { type InstallStage, type RemoteConfigStatus } from '@/runtime/tauri';
@@ -666,6 +667,14 @@ export interface SessionRuntime {
    * about what has been *seen*, never a zero.
    */
   liveCall: CallUsage | null;
+  /**
+   * One point per successful model call seen in this window: the request's
+   * estimated parts beside the provider's measured prompt tokens, with flags
+   * for compaction, degradation and model switches. Built from `model_call`
+   * events (`contextTimeline.ts`); reset when `session_load` rebuilds the
+   * transcript, since the audit of a restored session is not replayed.
+   */
+  contextTimeline: ContextTimeline;
 
   entries: Entry[];
   /**

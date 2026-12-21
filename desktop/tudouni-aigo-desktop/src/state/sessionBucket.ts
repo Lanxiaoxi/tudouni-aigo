@@ -6,6 +6,7 @@
  * written down.
  */
 import { LOCAL_CONNECTION_STATE, type LaunchArgs, type QuietMode, type SessionRuntime } from './types';
+import { EMPTY_TIMELINE } from './contextTimeline';
 
 
 export function createSessionBucket(
@@ -36,6 +37,7 @@ export function createSessionBucket(
     hasSpoken: false,
     lastTurnMs: null,
     liveCall: null,
+    contextTimeline: EMPTY_TIMELINE,
     entries: [],
     restoredTurns: 0,
     handshakeNotices: [],

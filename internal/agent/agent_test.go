@@ -3,9 +3,11 @@ package agent
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	ctxwin "github.com/Lanxiaoxi/tudouni-aigo/internal/context"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/model"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/security"
 	"github.com/Lanxiaoxi/tudouni-aigo/internal/state"
@@ -706,6 +708,40 @@ func TestCachedTokensAreAbsentWhenNotReported(t *testing.T) {
 		}
 		if event["prompt_tokens"] != 100 {
 			t.Fatalf("prompt_tokens was lost: %v", event)
+		}
+		return
+	}
+	t.Fatal("no model_call was emitted")
+}
+
+// A successful call carries the composition of the payload it sent, so a
+// timeline can set the estimated parts beside the measured prompt_tokens.
+func TestModelCallCarriesTheRequestComposition(t *testing.T) {
+	text := "ok"
+	chat := &fakeModel{script: []model.ModelResponse{
+		{Content: &text, Usage: &model.TokenUsage{PromptTokens: 100, CompletionTokens: 5}},
+	}}
+	h := newHarness(t, chat, security.AlwaysAllow)
+	// The plain harness has no context layer; give it one so the composition
+	// has something to describe.
+	h.agent.Context = ctxwin.NewManager(
+		ctxwin.OpenArtifactStore(filepath.Join(t.TempDir(), "artifacts"), nil),
+		nil, ctxwin.NewBudget(nil), nil)
+	if _, err := h.agent.Run(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range h.events {
+		if event["kind"] != "model_call" {
+			continue
+		}
+		composition, ok := event["context"].(map[string]any)
+		if !ok {
+			t.Fatalf("a successful model_call carries no composition: %v", event)
+		}
+		estimated, _ := composition["estimated_tokens"].(int)
+		rows, _ := composition["parts"].([]any)
+		if estimated <= 0 || len(rows) == 0 {
+			t.Fatalf("the composition is empty: %v", composition)
 		}
 		return
 	}

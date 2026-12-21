@@ -287,6 +287,7 @@
   --ctx-commands: #F472B6;
   --ctx-search:   #22D3EE;
   --ctx-images:   #FB923C;
+  --ctx-defs:     #A3E635;
 
   --info:          #60A5FA;  --info-subtle:    rgba(96, 165, 250, 0.14);
   --warning:       #F59E0B;  --warning-subtle: rgba(245, 158, 11, 0.15);
@@ -523,6 +524,7 @@
   --ctx-commands: #DB2777;
   --ctx-search:   #0891B2;
   --ctx-images:   #EA580C;
+  --ctx-defs:     #65A30D;
 
   --info:          #2563EB;  --info-subtle:    #EAF1FC;
   --warning:       #A66314;  --warning-subtle: #FBF1E1;

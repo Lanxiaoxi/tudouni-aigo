@@ -72,6 +72,7 @@ func TestTheContextPayloadCarriesTheBreakdown(t *testing.T) {
 		agent.PartSystem: true, agent.PartMessages: true, agent.PartToolResults: true,
 		agent.PartSummary: true, agent.PartNote: true, agent.PartFiles: true,
 		agent.PartCommands: true, agent.PartSearch: true, agent.PartImages: true,
+		agent.PartTools: true,
 	}
 
 	total := 0

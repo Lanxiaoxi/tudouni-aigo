@@ -20,6 +20,7 @@ import { persistPrefs } from '../prefs';
 import { enqueueModal, questionBatchOf, releaseModalsOf } from '../modalQueue';
 import { pollNow, wakePolling } from '../polling';
 import { runtimeOf } from '../appView';
+import { EMPTY_TIMELINE, reduceTimeline } from '../contextTimeline';
 import { savedSessionsKey } from '../savedSessionsKey';
 import { applyStateSnapshot, lookupToolFacts } from '../runtimeLanding';
 import { landTrack, landTrackNotice } from '../trackLanding';
@@ -511,6 +512,9 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
             activeRunId: null,
             lastRunId: null,
             hasSpoken: history.length > 0,
+            // A rebuilt transcript has no model_call records behind it, so the
+            // previous session's points would be drawn under this one's name.
+            contextTimeline: EMPTY_TIMELINE,
           });
           break;
         }
@@ -555,6 +559,10 @@ export function runtimeSlice(ctx: StoreContext): Pick<AppStore, 'send' | 'markNo
             // which is fetched when a turn ends (decision 5 — `status` reads the
             // audit log and must not become a heartbeat).
             ...(result.lastCall ? { liveCall: result.lastCall } : {}),
+            contextTimeline: reduceTimeline(
+              bucket.contextTimeline,
+              msg as unknown as LooseEvent,
+            ),
           });
 
           // **A new turn opens the way the turn above it is.** The fold is a

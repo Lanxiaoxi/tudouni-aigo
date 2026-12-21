@@ -346,6 +346,8 @@ var catalog = map[string]string{
 	"status.kv.budget":         "Budget",
 	"status.budget.ratio":      "est. {used} / {limit} ({percent}% of usable budget)",
 	"status.budget.no_window":  "est. {used} (window unknown, no degradation)",
+	"status.kv.calibration":    "Estimate",
+	"status.calibration.value": "last request est. {estimated} · measured {measured} ({error}%)",
 	"status.usage.input":       "{tokens} tokens (cache hit {cached}, rate {rate})",
 	"status.usage.output":      "{tokens} tokens",
 	// The output rate on the `/status` screen. It is stated beside the cumulative

@@ -153,6 +153,10 @@ const SUITES = [
   // the window rather than what was sent, and that a runtime sending no parts
   // still draws the ledger it always did.
   'context-breakdown.test.tsx',
+  // The per-request timeline under it: a point per successful `model_call`,
+  // flags carried to the request a compaction or degradation changed, and the
+  // delta against the previous request. Pure folds, plus one static render.
+  'context-timeline.test.tsx',
   // Folding a turn away. Which rows a turn owns (from its head to the next one,
   // and the prompt above it is *not* one of them), what the folded head says its
   // body is doing, and the fact that a finished turn's duration has to be kept on
