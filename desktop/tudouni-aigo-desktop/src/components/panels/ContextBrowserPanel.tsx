@@ -43,6 +43,7 @@ export function ContextBrowserPanel() {
   const enterContextView = useApp((s) => s.enterContextView);
   const leaveContextView = useApp((s) => s.leaveContextView);
   const supported = protocol >= CONTEXT_BROWSER_MIN_PROTOCOL;
+  const [tab, setTab] = useState<CtxbTab>('overview');
 
   // Same rule as the small panel: while this is on screen a `ui(context)`
   // reply refreshes it instead of dropping a block into the transcript.
@@ -69,25 +70,63 @@ export function ContextBrowserPanel() {
       }
     >
       <PanelBody>
-        <section className="ctxb-section">
-          <h3 className="ctxb-h">{t('panel.ctxb.overview')}</h3>
-          {contextMsg === null ? <EmptyState compact title={t('common.loading')} /> : <ContextBlock p={contextMsg} />}
-        </section>
+        {/* One section at a time: the request listing alone can run to hundreds
+            of rows, and stacking all three meant scrolling past it to reach the
+            note. Inactive sections stay mounted (hidden) so the request's
+            filter, order and open rows survive a tab switch. */}
+        <div className="ctxb-nav tk-chips" role="tablist" aria-label={t('panel.ctxb.sections')}>
+          {CTXB_TABS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              id={`ctxb-tab-${key}`}
+              aria-controls={`ctxb-pane-${key}`}
+              aria-selected={tab === key}
+              className={`tk-chip${tab === key ? ' is-on' : ''}`}
+              onClick={() => setTab(key)}
+            >
+              {t(TAB_LABEL[key])}
+              {key === 'request' && listing !== null && !listing.problem ? (
+                <span className="tk-chip-count">{listing.rows?.length ?? 0}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+
+        <div role="tabpanel" id="ctxb-pane-overview" aria-labelledby="ctxb-tab-overview" hidden={tab !== 'overview'}>
+          <section className="ctxb-section">
+            <h3 className="ctxb-h">{t('panel.ctxb.overview')}</h3>
+            {contextMsg === null ? <EmptyState compact title={t('common.loading')} /> : <ContextBlock p={contextMsg} />}
+          </section>
+        </div>
 
         {supported ? (
           <>
-            <RequestSection listing={listing} bodies={bodies} onOpen={readContextItem} />
-            <NoteSection listing={listing} />
+            <div role="tabpanel" id="ctxb-pane-request" aria-labelledby="ctxb-tab-request" hidden={tab !== 'request'}>
+              <RequestSection listing={listing} bodies={bodies} onOpen={readContextItem} />
+            </div>
+            <div role="tabpanel" id="ctxb-pane-note" aria-labelledby="ctxb-tab-note" hidden={tab !== 'note'}>
+              <NoteSection listing={listing} />
+            </div>
           </>
-        ) : (
+        ) : tab !== 'overview' ? (
           <EmptyState compact title={t('panel.ctxb.oldRuntime', { n: CONTEXT_BROWSER_MIN_PROTOCOL })} />
-        )}
+        ) : null}
       </PanelBody>
     </PanelShell>
   );
 }
 
 const NO_BODIES: Record<string, UiContextItemMsg> = {};
+
+type CtxbTab = 'overview' | 'request' | 'note';
+const CTXB_TABS: readonly CtxbTab[] = ['overview', 'request', 'note'];
+const TAB_LABEL: Record<CtxbTab, TKey> = {
+  overview: 'panel.ctxb.overview',
+  request: 'panel.ctxb.tabRequest',
+  note: 'panel.ctxb.tabNote',
+};
 
 function RequestSection({
   listing,
