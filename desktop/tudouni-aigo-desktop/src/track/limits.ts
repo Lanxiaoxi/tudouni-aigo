@@ -28,7 +28,7 @@ export const INJECTION_TOKEN_BUDGET = 16_000;
  */
 
 /** The session-history section's budget, in estimated tokens, counted apart. */
-export const HISTORY_TOKEN_BUDGET = 8_000;
+export const HISTORY_TOKEN_BUDGET = 16_000;
 /** Most member sessions the injected directory lists. */
 export const MAX_LISTED_SESSIONS = 50;
 /** Largest single summary file, in bytes (32 KiB). A bigger one loses its body. */

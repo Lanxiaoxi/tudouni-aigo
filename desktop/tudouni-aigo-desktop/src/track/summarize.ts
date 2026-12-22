@@ -30,6 +30,74 @@ export type TrackActor = (
   args: { trackId: string; sessionId: string; force: boolean },
 ) => Promise<TrackResult>;
 
+/** The part of a history row the batch reads. */
+export interface BatchRow {
+  sessionId: string;
+  file: { edited: boolean; stale: boolean } | null;
+}
+
+/** Why a row is left out of "generate all". */
+export type BatchSkip = 'fresh' | 'edited';
+
+/**
+ * Which rows "generate all" asks for. A row without a summary, or whose summary
+ * the runtime marks stale (written before the session's latest messages), is
+ * due. A summary edited by hand is **never** in a batch: overwriting it needs the
+ * person's yes for that one file, and a batch cannot ask it. Up to date means
+ * the header's message count still equals the session's, which is what `stale`
+ * says; the body hash only tells edited from not, so it is not used here.
+ */
+export function planBatch(rows: readonly BatchRow[]): { due: string[]; skipped: Array<{ sessionId: string; why: BatchSkip }> } {
+  const due: string[] = [];
+  const skipped: Array<{ sessionId: string; why: BatchSkip }> = [];
+  for (const row of rows) {
+    if (row.file === null) due.push(row.sessionId);
+    else if (row.file.edited) skipped.push({ sessionId: row.sessionId, why: 'edited' });
+    else if (row.file.stale) due.push(row.sessionId);
+    else skipped.push({ sessionId: row.sessionId, why: 'fresh' });
+  }
+  return { due, skipped };
+}
+
+export interface BatchReport {
+  written: string[];
+  busy: string[];
+  /** A summary turned out to be hand-edited between planning and asking: left alone. */
+  edited: string[];
+  failed: Array<{ sessionId: string; result: Extract<TrackResult, { ok: false }> }>;
+  /** True when `shouldStop` ended the batch early. */
+  stopped: boolean;
+}
+
+/**
+ * Asks for the summaries of `due` **one after another**: each is a model call,
+ * and running them side by side would trip rate limits and pile up cost the
+ * person cannot see coming. Never sends `force`. A `busy` or failed session is
+ * noted and the batch goes on; nothing is retried.
+ */
+export async function summarizeBatch(
+  act: TrackActor,
+  trackId: string,
+  due: readonly string[],
+  hooks: { onStart?: (sessionId: string) => void; onDone?: (sessionId: string, outcome: SummarizeOutcome) => void; shouldStop?: () => boolean } = {},
+): Promise<BatchReport> {
+  const report: BatchReport = { written: [], busy: [], edited: [], failed: [], stopped: false };
+  for (const sessionId of due) {
+    if (hooks.shouldStop?.()) {
+      report.stopped = true;
+      break;
+    }
+    hooks.onStart?.(sessionId);
+    const outcome = await summarizeSession(act, trackId, sessionId, false);
+    hooks.onDone?.(sessionId, outcome);
+    if (outcome.kind === 'ok') report.written.push(sessionId);
+    else if (outcome.kind === 'edited') report.edited.push(sessionId);
+    else if (outcome.kind === 'busy') report.busy.push(sessionId);
+    else report.failed.push({ sessionId, result: outcome.result });
+  }
+  return report;
+}
+
 /** One request, one outcome. `force` is sent as given: it is `true` only after the
  *  person agreed to overwrite, never by default. */
 export async function summarizeSession(

@@ -22,6 +22,9 @@ const (
 	// manifest is part of the injection, so an unbounded folder would be an
 	// unbounded per-request cost.
 	MaxListedFiles = 200
+	// MaxRefFiles is how many workspace files refs.json may reference. They
+	// are listed in the manifest like files/, so they are bounded like it.
+	MaxRefFiles = 100
 	// InjectionTokenBudget is the whole Track section, in estimated tokens
 	// (internal/context.EstimateTokens, which errs high on purpose).
 	InjectionTokenBudget = 16000
@@ -31,8 +34,11 @@ const (
 	MaxTitleRunes = 80
 
 	// HistoryTokenBudget is the session-history section (the third part), in
-	// estimated tokens, counted apart from InjectionTokenBudget.
-	HistoryTokenBudget = 8000
+	// estimated tokens, counted apart from InjectionTokenBudget. The estimator
+	// counts one CJK character as one token (real tokenizers are nearer 0.6), so
+	// 8000 held only six or seven Chinese summaries; 16000 matches the first two
+	// parts' budget and keeps a busy Track's recent sessions whole.
+	HistoryTokenBudget = 16000
 	// MaxListedSessions is how many member sessions the history directory lists.
 	MaxListedSessions = 50
 	// MaxSessionSummaryBytes is the size of one handoff summary file (32 KiB).

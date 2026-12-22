@@ -75,6 +75,8 @@ type Inspection struct {
 	Root     string
 	Context  []ContextFile
 	Resource []ResourceFile
+	// Refs are the workspace files refs.json names (protocol 28).
+	Refs     []RefFile
 	Problems []Problem
 	Budget   Budget
 	// Text is what a member session's tail carries: the full section, the one-line
@@ -229,9 +231,14 @@ func (inj *Injector) Inspect(id string) (*Inspection, error) {
 	ctx, ctxTrunc := survey(dir, ContextDir)
 	res, resTrunc := survey(dir, FilesDir)
 	ses, sesTrunc := survey(dir, SessionsDir)
-	print := fingerprint(meta, ctx, res, ses, ctxTrunc, resTrunc, sesTrunc)
+	// refs.json is read on every call (it is a few hundred bytes) because the
+	// stat of each referenced file is part of what the render says.
+	refList, refsProblem := readRefs(dir)
+	refs := statRefs(inj.store.root, refList)
+	stamp := refsStamp(dir)
+	print := fingerprint(meta, ctx, res, ses, ctxTrunc, resTrunc, sesTrunc) + refsPrint(stamp, refs, refsProblem)
 	now := inj.now()
-	fresh := racy(now, meta, ctx, res, ses)
+	fresh := racy(now, meta, ctx, res, ses, []entry{stamp})
 
 	inj.mu.Lock()
 	if hit, ok := inj.cache[id]; ok && !fresh && hit.fingerprint == print {
@@ -247,7 +254,7 @@ func (inj *Injector) Inspect(id string) (*Inspection, error) {
 		inj.mu.Unlock()
 		return nil, err
 	}
-	built := build(track, ctx, ctxTrunc, res, resTrunc, ses, sesTrunc)
+	built := build(track, ctx, ctxTrunc, res, resTrunc, ses, sesTrunc, refs, refsProblem)
 
 	inj.mu.Lock()
 	defer inj.mu.Unlock()
@@ -353,7 +360,8 @@ type textFile struct {
 }
 
 // build makes the Inspection from a stat walk and the files it names.
-func build(track Track, ctx []entry, ctxTrunc bool, res []entry, resTrunc bool, ses []entry, sesTrunc bool) *Inspection {
+func build(track Track, ctx []entry, ctxTrunc bool, res []entry, resTrunc bool, ses []entry, sesTrunc bool,
+	refs []entry, refsProblem string) *Inspection {
 	ins := &Inspection{
 		Track:         track,
 		Summary:       summarize(track, ctx, res, ses),
@@ -388,6 +396,30 @@ func build(track Track, ctx []entry, ctxTrunc bool, res []entry, resTrunc bool, 
 		reasons = append(reasons, overReason{
 			key: "too_many:files", en: message,
 			zh: fmt.Sprintf("files/ 里有 %d 个文件，清单上限 %d", len(ins.Resource), MaxListedFiles),
+		})
+	}
+
+	// --- refs.json: workspace files listed by path. Only stated, never read.
+	if refsProblem != "" {
+		problem(RefsFile, ProblemUnreadable, refsProblem)
+	}
+	for _, item := range refs {
+		row := RefFile{Path: item.Path, Size: item.Size, MtimeMs: item.MtimeNs / 1e6, Missing: !item.Regular}
+		ins.Refs = append(ins.Refs, row)
+		if row.Missing {
+			message := item.Path + " is referenced but is not there (moved or deleted?)"
+			if item.Err != ProblemMissing {
+				message = item.Path + ": " + item.Err
+			}
+			problem(item.Path, ProblemMissing, message)
+		}
+	}
+	if len(ins.Refs) > MaxRefFiles {
+		message := fmt.Sprintf("%s references %d files; the listing takes at most %d", RefsFile, len(ins.Refs), MaxRefFiles)
+		problem(RefsFile, ProblemTooMany, message)
+		reasons = append(reasons, overReason{
+			key: "too_many:refs", en: message,
+			zh: fmt.Sprintf("引用了 %d 个工作区文件，上限 %d", len(ins.Refs), MaxRefFiles),
 		})
 	}
 
@@ -476,7 +508,7 @@ func build(track Track, ctx []entry, ctxTrunc bool, res []entry, resTrunc bool, 
 		return ins
 	}
 
-	body := renderBody(track, texts, ins.Resource, ins.Context)
+	body := renderBody(track, texts, ins.Resource, ins.Context, ins.Refs)
 	ins.Budget.Used = ctxwin.EstimateTokens(body)
 	if ins.Budget.Used > InjectionTokenBudget {
 		message := fmt.Sprintf("the Track section is about %d tokens; the budget is %d", ins.Budget.Used, InjectionTokenBudget)
@@ -507,7 +539,7 @@ func build(track Track, ctx []entry, ctxTrunc bool, res []entry, resTrunc bool, 
 }
 
 // renderBody is the whole section, in the contract's shape.
-func renderBody(track Track, texts []textFile, resources []ResourceFile, context []ContextFile) string {
+func renderBody(track Track, texts []textFile, resources []ResourceFile, context []ContextFile, refs []RefFile) string {
 	var b strings.Builder
 	root := RelRoot(track.ID)
 	fmt.Fprintf(&b, "## Track：%s\n\n", track.Title)
@@ -552,6 +584,21 @@ func renderBody(track Track, texts []textFile, resources []ResourceFile, context
 	if len(resources) > 0 {
 		b.WriteString("### 可按需读取的文件\n\n")
 		for _, file := range resources {
+			fmt.Fprintf(&b, "- %s（%s）\n", file.Path, sizeLabel(file.Size))
+		}
+		b.WriteString("\n")
+	}
+
+	if len(refs) > 0 {
+		// Workspace relative, unlike the lines above: said explicitly, because a
+		// model reading two lists of paths would otherwise resolve both the same way.
+		b.WriteString("### 引用的工作区文件\n\n")
+		b.WriteString("以下路径相对于**工作区根目录**（不是 Track 根目录），按需用文件工具直接读取，读到的就是当前内容。\n\n")
+		for _, file := range refs {
+			if file.Missing {
+				fmt.Fprintf(&b, "- %s：引用失效，文件已不存在或不是普通文件\n", file.Path)
+				continue
+			}
 			fmt.Fprintf(&b, "- %s（%s）\n", file.Path, sizeLabel(file.Size))
 		}
 		b.WriteString("\n")

@@ -11,6 +11,8 @@ import { sendTo } from '@/runtime/bus';
 import {
   historyAvailability,
   isHistoryAction,
+  isRefAction,
+  refsAvailability,
   SUMMARIZE_WAIT_MS,
   trackAvailability,
   type TrackAvailability,
@@ -84,9 +86,11 @@ export function tracksSlice(
       const ws = activeTrackWs(s);
       // The history verbs are unknown below protocol 27: only a runtime that has
       // them may carry one, so the carrier is chosen from those.
-      const a = isHistoryAction(action)
-        ? historyAvailability(trackFactsOf(s), ws, s.activeKey)
-        : trackAvailability(trackFactsOf(s), ws, s.activeKey);
+      const a = isRefAction(action)
+        ? refsAvailability(trackFactsOf(s), ws, s.activeKey)
+        : isHistoryAction(action)
+          ? historyAvailability(trackFactsOf(s), ws, s.activeKey)
+          : trackAvailability(trackFactsOf(s), ws, s.activeKey);
       const refused = unavailable(a);
       if (refused !== null || a.kind !== 'ok' || ws === null) {
         return refused ?? { ok: false, reason: 'offline' };
@@ -109,6 +113,7 @@ export function tracksSlice(
         ...(args?.title !== undefined ? { title: args.title } : {}),
         ...(args?.sessionId !== undefined ? { session_id: args.sessionId } : {}),
         ...(args?.force !== undefined ? { force: args.force } : {}),
+        ...(args?.path !== undefined ? { path: args.path } : {}),
         ...(requestId !== null ? { request_id: requestId } : {}),
       });
       const result = await answer;

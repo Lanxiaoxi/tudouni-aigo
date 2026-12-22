@@ -89,6 +89,11 @@ export const enTrack = {
   'track.problem.too_many': 'Too many files in context/, so nothing from it is injected.',
   'track.problem.over_budget': 'The context is over the injection budget, so nothing from it is injected.',
   'track.problem.unreadable': 'This file could not be read.',
+  'track.problem.missing': 'A referenced workspace file is gone (moved or deleted).',
+  'track.ref.added': 'Referenced {n} workspace file(s). The Track reads them where they are, so edits show up.',
+  'track.ref.hint': 'A workspace file referenced by path, not copied: the model always reads its current text.',
+  'track.ref.missing': 'Missing',
+  'track.ref.remove': 'Remove reference (the file is kept)',
 
   /* ---------------- session history (protocol 27) ---------------- */
   'track.history.title': 'Session history',
@@ -118,6 +123,11 @@ export const enTrack = {
     'Their session is no longer in this Track. They are never injected: view or delete only.',
   'track.history.saved': 'Summary written.',
   'track.history.busy': 'The session is running. Try again when it finishes.',
+  'track.history.generateAll': 'Generate all ({due})',
+  'track.history.generateAllHint':
+    'Writes summaries one by one for the {due} sessions with none or an out-of-date one. Up-to-date and hand-edited summaries are left alone.',
+  'track.history.batchDone':
+    'Wrote {written}. Skipped: {fresh} up to date, {edited} edited by hand, {busy} running. {failed} failed.',
   'track.history.err.not_member': 'This session is no longer in the Track.',
   'track.history.err.empty': 'This session has nothing to summarize yet.',
   'track.history.err.no_model': 'No model is available to write the summary.',

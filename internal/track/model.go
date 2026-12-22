@@ -68,6 +68,11 @@ const (
 	// SessionsDir holds one handoff summary per member session
 	// (`<session-id>.md`). It is created by the first summary, not by Create.
 	SessionsDir = "sessions"
+	// RefsFile lists workspace files the Track references rather than copies
+	// (protocol 28). A file of its own, not a field of track.json: an older
+	// runtime rewriting track.json would drop an unknown field, and with it
+	// every reference.
+	RefsFile = "refs.json"
 	// SchemaVersion is what track.json's `schema` must say.
 	SchemaVersion = 1
 )
@@ -104,6 +109,10 @@ const (
 	ActionDisableHistory Action = "disable_history"
 	// ActionSummarizeSession writes a member session's handoff summary.
 	ActionSummarizeSession Action = "summarize_session"
+	// ActionAddRef and ActionRemoveRef edit refs.json (protocol 28): workspace
+	// files the Track points at instead of holding a copy.
+	ActionAddRef    Action = "add_ref"
+	ActionRemoveRef Action = "remove_ref"
 )
 
 // Actions is the wire's vocabulary, for the error that names it.
@@ -111,6 +120,7 @@ var Actions = []string{
 	string(ActionCreate), string(ActionRename), string(ActionPause), string(ActionResume),
 	string(ActionArchive), string(ActionReopen), string(ActionDelete),
 	string(ActionEnableHistory), string(ActionDisableHistory), string(ActionSummarizeSession),
+	string(ActionAddRef), string(ActionRemoveRef),
 }
 
 // next is the state machine of the status verbs. `delete` and `rename` are not
@@ -162,6 +172,10 @@ const (
 	CodeEmpty     = "empty"
 	CodeNoModel   = "no_model"
 	CodeModel     = "model"
+
+	// Codes of add_ref / remove_ref (protocol 28).
+	CodeBadPath = "bad_path"
+	CodeTooMany = "too_many"
 )
 
 // Error is a refusal with a machine-readable code and an English sentence.

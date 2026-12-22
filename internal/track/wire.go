@@ -74,6 +74,12 @@ func (i *Inspection) Wire() map[string]any {
 			"path": file.Path, "size": file.Size, "mtime_ms": file.MtimeMs,
 		})
 	}
+	refFiles := make([]any, 0, len(i.Refs))
+	for _, file := range i.Refs {
+		refFiles = append(refFiles, map[string]any{
+			"path": file.Path, "size": file.Size, "mtime_ms": file.MtimeMs, "missing": file.Missing,
+		})
+	}
 	problems := make([]any, 0, len(i.Problems))
 	for _, item := range i.Problems {
 		problems = append(problems, map[string]any{
@@ -83,6 +89,7 @@ func (i *Inspection) Wire() map[string]any {
 	wire["root"] = i.Root
 	wire["context_files"] = contextFiles
 	wire["resource_files"] = resourceFiles
+	wire["ref_files"] = refFiles
 	wire["budget"] = map[string]any{
 		"used": i.Budget.Used, "limit": i.Budget.Limit, "estimated": i.Budget.Estimated, "over": i.Budget.Over,
 	}
@@ -98,6 +105,7 @@ func BrokenWire(id, reason string) map[string]any {
 	wire["root"] = ""
 	wire["context_files"] = []any{}
 	wire["resource_files"] = []any{}
+	wire["ref_files"] = []any{}
 	wire["budget"] = map[string]any{"used": 0, "limit": InjectionTokenBudget, "estimated": true, "over": false}
 	wire["problems"] = []any{}
 	wire["injection_text"] = ""

@@ -82,6 +82,11 @@ export const zhPart6: Record<string, string> = {
   'track.problem.too_many': 'context/ 里的文件太多，所以其中的内容都不会注入。',
   'track.problem.over_budget': '上下文超出了注入预算，所以其中的内容都不会注入。',
   'track.problem.unreadable': '这个文件读取失败。',
+  'track.problem.missing': '引用的工作区文件已不存在（被移动或删除）。',
+  'track.ref.added': '已引用 {n} 个工作区文件。Track 按原路径读取，原文件改了这里自动跟上。',
+  'track.ref.hint': '按路径引用的工作区文件，不是副本：模型读到的永远是当前内容。',
+  'track.ref.missing': '已失效',
+  'track.ref.remove': '移除引用（不删除文件）',
 
   /* ---------------- session history (protocol 27) ---------------- */
   'track.history.title': '会话历史',
@@ -109,6 +114,9 @@ export const zhPart6: Record<string, string> = {
   'track.history.orphansHint': '对应的会话已不在这个 Track 里，不会被注入，只能查看或删除。',
   'track.history.saved': '摘要已生成。',
   'track.history.busy': '会话正在运行，结束后再试',
+  'track.history.generateAll': '生成全部（{due}）',
+  'track.history.generateAllHint': '逐个为没有摘要或摘要已过期的 {due} 个会话生成摘要；已是最新的和手改过的不动',
+  'track.history.batchDone': '已生成 {written} 个；跳过：已是最新 {fresh}，手改过 {edited}，正在运行 {busy}；失败 {failed}。',
   'track.history.err.not_member': '这个会话已不在该 Track 里。',
   'track.history.err.empty': '这个会话还没有可总结的内容。',
   'track.history.err.no_model': '没有可用的模型来生成摘要。',

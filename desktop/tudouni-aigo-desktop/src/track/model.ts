@@ -13,6 +13,7 @@
 import {
   TRACK_HISTORY_MIN_PROTOCOL,
   TRACK_MIN_PROTOCOL,
+  TRACK_REFS_MIN_PROTOCOL,
   type TrackActionKind,
   type TrackContextFile,
   type TrackResourceFile,
@@ -108,6 +109,53 @@ export function historyAvailability(
     return { kind: 'old' };
   }
   return { kind: 'offline' };
+}
+
+/** The `track_action` verbs only a protocol-28 runtime understands. */
+export function isRefAction(action: TrackActionKind): boolean {
+  return action === 'add_ref' || action === 'remove_ref';
+}
+
+/** `historyAvailability`, cut to runtimes that speak protocol 28 (references). */
+export function refsAvailability(
+  sessions: readonly TrackSessionFact[],
+  wsKey: string | null,
+  activeKey: string | null,
+): TrackAvailability {
+  const capable = trackAvailability(
+    sessions.filter((item) => item.protocol >= TRACK_REFS_MIN_PROTOCOL),
+    wsKey,
+    activeKey,
+  );
+  if (capable.kind === 'ok') return capable;
+  if (wsKey !== null && sessions.some((item) => item.wsKey === wsKey && item.ready && item.protocol > 0)) {
+    return { kind: 'old' };
+  }
+  return { kind: 'offline' };
+}
+
+/**
+ * Split picked paths for "add to Reference files": a path inside the workspace
+ * is referenced (workspace-relative, forward slashes), anything else is copied.
+ * A path under `.tudouni/` is copied too: the runtime refuses to reference the
+ * control plane. With no workspace known, everything is copied.
+ */
+export function splitForReference(
+  paths: readonly string[],
+  workspace: string,
+): { refs: string[]; copies: string[] } {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  const root = norm(workspace);
+  const refs: string[] = [];
+  const copies: string[] = [];
+  for (const path of paths) {
+    const p = norm(path);
+    const inside = root !== '' && p.toLowerCase().startsWith(`${root.toLowerCase()}/`);
+    const rel = inside ? p.slice(root.length + 1) : '';
+    if (rel === '' || /^\.tudouni(\/|$)/i.test(rel)) copies.push(path);
+    else refs.push(rel);
+  }
+  return { refs, copies };
 }
 
 /**

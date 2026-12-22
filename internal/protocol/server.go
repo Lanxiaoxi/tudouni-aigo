@@ -293,6 +293,15 @@ type TrackSummarizer interface {
 	SummarizeSession(trackID, sessionID string, force bool, answer func(map[string]any)) map[string]any
 }
 
+// TrackRefService is what a runtime must provide for `track_action` with
+// `action: add_ref` / `remove_ref` (protocol 28): a workspace file the Track
+// lists by path instead of a copy. Optional: a runtime without it answers
+// `unknown_action`, which is what a runtime below 28 says. The body is a
+// `ui(track)` minus the envelope, like TrackAction's.
+type TrackRefService interface {
+	TrackRef(action, trackID, path string) map[string]any
+}
+
 // OpeningNoticer hands over the sentences about how a session was started (today: a
 // `--track` that could not be honoured), once, right after `init`. Optional.
 type OpeningNoticer interface {

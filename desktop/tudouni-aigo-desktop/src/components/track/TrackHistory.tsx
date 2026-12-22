@@ -11,7 +11,7 @@ import type { VmSessionListItem } from '@/runtime/adapt';
 import type { TrackDetail, TrackSessionFile, TrackSummary } from '@/protocol/types';
 import { buildHistoryRows, type HistoryRow } from '@/track/model';
 import { deleteTrackFile, type TrackFileClient } from '@/track/files';
-import { summarizeSession } from '@/track/summarize';
+import { planBatch, summarizeBatch, summarizeSession } from '@/track/summarize';
 import { describeTrackFailure } from './useTracks';
 
 /** The status cell's words. Literal keys, so a rename is a type error here. */
@@ -87,6 +87,7 @@ export function TrackHistory({
   const [note, setNote] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const [confirmFor, setConfirmFor] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
+  const [batching, setBatching] = useState(false);
 
   const trackId = summary.id;
   const archived = summary.status === 'archived';
@@ -157,6 +158,39 @@ export function TrackHistory({
     }
   }
 
+  const plan = useMemo(() => planBatch(rows), [rows]);
+
+  async function generateAll() {
+    if (batching || !canAct || plan.due.length === 0) return;
+    setBatching(true);
+    setNote(null);
+    const report = await summarizeBatch(
+      (action, args) => useApp.getState().trackAction(action, args),
+      trackId,
+      plan.due,
+      {
+        onStart: (sessionId) => markPending(sessionId, true),
+        onDone: (sessionId, outcome) => {
+          markPending(sessionId, false);
+          if (outcome.kind === 'ok') onWritten(`sessions/${sessionId}.md`);
+        },
+      },
+    );
+    setBatching(false);
+    const skippedEdited = plan.skipped.filter((s) => s.why === 'edited').length + report.edited.length;
+    const failed = report.failed.length;
+    setNote({
+      tone: failed > 0 || report.busy.length > 0 ? 'error' : 'info',
+      text: t('track.history.batchDone', {
+        written: report.written.length,
+        fresh: plan.skipped.filter((s) => s.why === 'fresh').length,
+        edited: skippedEdited,
+        busy: report.busy.length,
+        failed,
+      }),
+    });
+  }
+
   async function remove(file: TrackSessionFile) {
     if (client === undefined || detail === undefined) return;
     setArmed(null);
@@ -197,6 +231,23 @@ export function TrackHistory({
           <span className="trk-card-title">{t('track.history.title')}</span>
           <span className="trk-faint"> · {t('track.history.hint')}</span>
         </div>
+        {histAvail === 'ok' && rows.length > 0 ? (
+          <Tip label={t('track.history.generateAllHint', { due: plan.due.length })}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-compact"
+              disabled={!canAct || batching || pending.size > 0 || plan.due.length === 0}
+              onClick={() => void generateAll()}
+            >
+              {batching ? (
+                <LoaderCircle size={12} className="sb-spinner" aria-hidden />
+              ) : (
+                <Sparkles size={12} aria-hidden />
+              )}
+              {batching ? t('track.history.generating') : t('track.history.generateAll', { due: plan.due.length })}
+            </button>
+          </Tip>
+        ) : null}
       </div>
 
       {/* The switch is drawn only where the runtime has it (protocol 27+): below

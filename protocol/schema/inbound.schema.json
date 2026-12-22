@@ -820,7 +820,8 @@
     "fields": {
       "v": {"type": "integer", "const": 1},
       "t": {"type": "string", "const": "track_action"},
-      "action": {"type": "string", "enum": ["create", "rename", "pause", "resume", "archive", "reopen", "delete", "enable_history", "disable_history", "summarize_session"]},
+      "action": {"type": "string", "enum": ["create", "rename", "pause", "resume", "archive", "reopen", "delete", "enable_history", "disable_history", "summarize_session", "add_ref", "remove_ref"]},
+      "path": {"type": "string", "doc": "protocol 28: only `add_ref` / `remove_ref` read it. A workspace-relative path with forward slashes, not under `.tudouni/`; `add_ref` needs the file to exist and be a plain file (otherwise `error.code = bad_path`). The file is referenced, never copied or read by the runtime; at most 100 (`too_many`)."},
       "session_id": {"type": "string", "doc": "protocol 27: only `summarize_session` reads it, the member session to summarise. Other actions ignore it."},
       "force": {"type": "boolean", "doc": "protocol 27: only `summarize_session` reads it. true overwrites a summary edited by hand (otherwise `error.code = edited`)."},
       "track_id": {"type": "string", "doc": "除 `create` 外必填。"},

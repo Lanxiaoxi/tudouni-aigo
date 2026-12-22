@@ -254,7 +254,13 @@ const VERSION = 1
 // `session_file_count` / `session_bytes` on TrackSummary, and `session_files` /
 // `history_budget` on TrackDetail. Additive: a runtime below 27 answers
 // `unknown_action` and sends none of the fields.
-const PROTOCOL = 27
+//
+// 28 adds Track references (docs/design/track-contract-4.md): `track_action`
+// gains `add_ref` / `remove_ref` with a workspace-relative `path`, the error
+// codes `bad_path` / `too_many`, the problem code `missing`, and `ref_files:
+// [{path, size, mtime_ms, missing}]` on TrackDetail. Additive: a runtime below 28
+// answers `unknown_action` and sends no `ref_files`.
+const PROTOCOL = 28
 
 // Message keys used by every envelope.
 const (

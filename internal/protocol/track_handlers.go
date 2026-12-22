@@ -87,6 +87,17 @@ func (s *Server) handleTrack(message map[string]any) {
 					return
 				}
 			}
+		} else if problem == "" && (action == actionAddRef || action == actionRemoveRef) {
+			var path string
+			if path, problem = optionalString(message, "path"); problem == "" {
+				refs, supported := runtime.(TrackRefService)
+				if !supported {
+					// What a runtime below 28 says: unknown_action.
+					body = service.TrackAction(action, id, "")
+				} else {
+					body = refs.TrackRef(action, id, path)
+				}
+			}
 		} else if problem == "" {
 			var title string
 			if title, problem = optionalString(message, "title"); problem == "" {
@@ -124,6 +135,12 @@ func (s *Server) handleTrack(message map[string]any) {
 
 // actionSummarizeSession is the one asynchronous Track verb (protocol 27).
 const actionSummarizeSession = "summarize_session"
+
+// The reference verbs (protocol 28) carry a workspace-relative `path`.
+const (
+	actionAddRef    = "add_ref"
+	actionRemoveRef = "remove_ref"
+)
 
 // sendTrack wraps a Track body in its `ui(track)` envelope, echoing request_id.
 func (s *Server) sendTrack(body map[string]any, requestID string) {

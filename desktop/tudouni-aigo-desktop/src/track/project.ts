@@ -12,6 +12,7 @@ import type {
   TrackContextFile,
   TrackDetail,
   TrackProblem,
+  TrackRefFile,
   TrackResourceFile,
   TrackSessionFile,
   TrackStatus,
@@ -118,11 +119,20 @@ export function projectTrackDetail(raw: unknown): TrackDetail | null {
         mtime_ms: num(file.mtime_ms),
       }))
     : [];
+  const refs: TrackRefFile[] = Array.isArray(raw.ref_files)
+    ? raw.ref_files.filter(isRecord).map((file) => ({
+        path: str(file.path),
+        size: num(file.size),
+        mtime_ms: num(file.mtime_ms),
+        missing: file.missing === true,
+      }))
+    : [];
   return {
     ...summary,
     root: str(raw.root),
     context_files: context,
     resource_files: resources,
+    ref_files: refs,
     session_files: projectSessionFiles(raw.session_files),
     budget: projectBudget(raw.budget),
     history_budget: projectBudget(raw.history_budget),

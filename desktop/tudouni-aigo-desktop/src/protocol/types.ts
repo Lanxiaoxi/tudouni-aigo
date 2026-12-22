@@ -153,6 +153,13 @@ export const TRACK_MIN_PROTOCOL = 24;
 export const TRACK_HISTORY_MIN_PROTOCOL = 27;
 
 /**
+ * The first protocol with Track **references** (track-contract-4.md):
+ * `add_ref` / `remove_ref` on `track_action` and `ref_files` on the detail.
+ * Below it an upload of a workspace file falls back to copying it.
+ */
+export const TRACK_REFS_MIN_PROTOCOL = 28;
+
+/**
  * The first protocol that understands `session_star` / `session_rename`. A
  * runtime below it ignores both messages silently, so the controls that send
  * them are disabled rather than left to do nothing.
@@ -1807,7 +1814,11 @@ export type TrackActionKind =
   | 'disable_history'
   /** Protocol 27: write one member session's handoff summary. Asynchronous: the
    *  one answer can be seconds to a minute away. */
-  | 'summarize_session';
+  | 'summarize_session'
+  /** Protocol 28: reference a workspace file by path (`track_id`, `path`)
+   *  instead of copying it into `files/`, or drop the reference. */
+  | 'add_ref'
+  | 'remove_ref';
 
 /** One row of `ui(track).tracks`. `session_count` is not here: the desktop
  *  derives it from the session list's `track_id`. */
@@ -1848,6 +1859,16 @@ export interface TrackResourceFile {
   path: string;
   size: number;
   mtime_ms: number;
+}
+
+/** One workspace file the Track references by path (protocol 28). */
+export interface TrackRefFile {
+  /** Workspace relative, forward slashes (not Track relative). */
+  path: string;
+  size: number;
+  mtime_ms: number;
+  /** The file is not there right now (moved, renamed or deleted). */
+  missing: boolean;
 }
 
 export type TrackProblemCode =
@@ -1902,6 +1923,8 @@ export interface TrackDetail extends TrackSummary {
   root: string;
   context_files: TrackContextFile[];
   resource_files: TrackResourceFile[];
+  /** Protocol 28; empty below it. */
+  ref_files: TrackRefFile[];
   /** Protocol 27; empty below it. */
   session_files: TrackSessionFile[];
   budget: TrackBudget;

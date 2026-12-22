@@ -393,7 +393,7 @@ func TestDetailWireHasTheContractShape(t *testing.T) {
 	for _, key := range []string{
 		"id", "title", "status", "created_at_ms", "updated_at_ms", "archived_at_ms",
 		"context_file_count", "context_bytes", "resource_file_count", "resource_bytes", "broken",
-		"root", "context_files", "resource_files", "budget", "problems", "injection_text",
+		"root", "context_files", "resource_files", "ref_files", "budget", "problems", "injection_text",
 	} {
 		if _, ok := wire[key]; !ok {
 			t.Errorf("detail lacks %q", key)

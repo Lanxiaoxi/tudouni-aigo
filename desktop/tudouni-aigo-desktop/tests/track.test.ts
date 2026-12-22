@@ -44,7 +44,8 @@ import {
   SUMMARIZE_WAIT_MS,
   trackHistoryVisible,
 } from '@/track/model';
-import { summarizeSession } from '@/track/summarize';
+import { planBatch, summarizeBatch, summarizeSession } from '@/track/summarize';
+import { isRefAction, splitForReference } from '@/track/model';
 import type { TrackSessionFile } from '@/protocol/types';
 
 const track = (id: string, status: TrackSummary['status'], extra: Partial<TrackSummary> = {}): TrackSummary => ({
@@ -687,7 +688,7 @@ test('the summary and detail read the history fields, and a runtime below 27 rea
 });
 
 test('the history limits are mirrored with the values the contract names', () => {
-  assert.equal(TRACK_LIMIT_MIRROR.HistoryTokenBudget, 8000);
+  assert.equal(TRACK_LIMIT_MIRROR.HistoryTokenBudget, 16000);
   assert.equal(TRACK_LIMIT_MIRROR.MaxListedSessions, 50);
   assert.equal(TRACK_LIMIT_MIRROR.MaxSessionSummaryBytes, 32768);
   assert.equal(TRACK_LIMIT_MIRROR.MaxSessionFiles, 200);
@@ -864,6 +865,60 @@ test('edited asks first; only a yes sends the request again with force: true', a
   assert.notEqual(actions[1].request_id, id1);
   deliver('k1', { changed: { track_id: ID_A, action: 'summarize_session', session_id: SID }, request_id: actions[1].request_id });
   assert.deepEqual(await second, { kind: 'ok' });
+});
+
+test('a picked file inside the workspace is referenced, anything else is copied', () => {
+  const { refs, copies } = splitForReference(
+    [
+      'C:\\Work\\Repo\\docs\\design\\a.md',
+      'c:/work/repo/README.md',
+      'C:\\Work\\Repo\\.tudouni\\tracks\\x\\files\\b.md',
+      'D:\\elsewhere\\c.md',
+      'C:\\Work\\RepoOther\\d.md',
+    ],
+    'C:\\Work\\Repo',
+  );
+  assert.deepEqual(refs, ['docs/design/a.md', 'README.md']);
+  assert.equal(copies.length, 3);
+  assert.deepEqual(splitForReference(['C:\\a.md'], '').refs, [], 'no workspace: copy everything');
+  assert.ok(isRefAction('add_ref') && isRefAction('remove_ref') && !isRefAction('create'));
+});
+
+test('generate all plans missing and stale summaries, and never an edited one', () => {
+  const plan = planBatch([
+    { sessionId: 'none', file: null },
+    { sessionId: 'stale', file: { edited: false, stale: true } },
+    { sessionId: 'fresh', file: { edited: false, stale: false } },
+    { sessionId: 'edited', file: { edited: true, stale: true } },
+  ]);
+  assert.deepEqual(plan.due, ['none', 'stale']);
+  assert.deepEqual(plan.skipped, [
+    { sessionId: 'fresh', why: 'fresh' },
+    { sessionId: 'edited', why: 'edited' },
+  ]);
+});
+
+test('generate all runs one at a time, never forces, and goes on past busy', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const calls: Array<{ sessionId: string; force: boolean }> = [];
+  const act = async (_action: unknown, args: { trackId: string; sessionId: string; force: boolean }) => {
+    calls.push({ sessionId: args.sessionId, force: args.force });
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((done) => setTimeout(done, 5));
+    inFlight--;
+    if (args.sessionId === 'b') return { ok: false, reason: 'refused', code: 'busy', message: 'running' } as never;
+    if (args.sessionId === 'c') return { ok: false, reason: 'refused', code: 'edited', message: 'edited' } as never;
+    return { ok: true } as never;
+  };
+  const report = await summarizeBatch(act as never, ID_A, ['a', 'b', 'c', 'd']);
+  assert.equal(maxInFlight, 1, 'serial');
+  assert.ok(calls.every((c) => c.force === false));
+  assert.deepEqual(report.written, ['a', 'd']);
+  assert.deepEqual(report.busy, ['b']);
+  assert.deepEqual(report.edited, ['c']);
+  assert.equal(calls.length, 4, 'nothing retried');
 });
 
 test('busy is reported once and never retried', async () => {

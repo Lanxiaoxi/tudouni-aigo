@@ -1339,7 +1339,7 @@ export interface AppStore {
    *  answered. */
   trackAction(
     action: TrackActionKind,
-    args?: { trackId?: string; title?: string; sessionId?: string; force?: boolean },
+    args?: { trackId?: string; title?: string; sessionId?: string; force?: boolean; path?: string },
   ): Promise<TrackResult>;
   /** Move one **live** session into a Track (or out, with `null`). */
   bindSessionTrack(key: string, trackId: string | null): Promise<TrackResult>;

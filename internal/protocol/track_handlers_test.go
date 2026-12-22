@@ -101,6 +101,40 @@ func TestSummarizeSessionWithoutTheCapabilityFallsThrough(t *testing.T) {
 	}
 }
 
+// refStub adds the reference verbs (protocol 28).
+type refStub struct {
+	trackStub
+	refs [][3]string
+}
+
+func (s *refStub) TrackRef(action, id, path string) map[string]any {
+	s.refs = append(s.refs, [3]string{action, id, path})
+	return map[string]any{"tracks": []any{}, "detail": nil, "error": nil,
+		"changed": map[string]any{"track_id": id, "action": action, "path": path}}
+}
+
+func TestRefActionsCarryThePathAndFallThroughWithoutTheCapability(t *testing.T) {
+	runtime := &refStub{}
+	message := onlyMessage(t, driveServer(t, runtime, map[string]any{"v": VERSION, "t": InTrackAction,
+		"action": "add_ref", "track_id": "tr-aaaa-bbbbbb", "path": "docs/a.md", "request_id": "r-2"}))
+	if message["request_id"] != "r-2" || len(runtime.refs) != 1 || runtime.refs[0] != [3]string{"add_ref", "tr-aaaa-bbbbbb", "docs/a.md"} {
+		t.Fatalf("refs = %v, message = %v", runtime.refs, message)
+	}
+	if len(runtime.actions) != 0 {
+		t.Errorf("add_ref went through TrackAction: %v", runtime.actions)
+	}
+	bad := onlyMessage(t, driveServer(t, &refStub{}, map[string]any{"v": VERSION, "t": InTrackAction,
+		"action": "remove_ref", "track_id": "tr-aaaa-bbbbbb", "path": 7}))
+	assertNotice(t, bad, "track")
+
+	old := &trackStub{}
+	onlyMessage(t, driveServer(t, old, map[string]any{"v": VERSION, "t": InTrackAction,
+		"action": "add_ref", "track_id": "tr-aaaa-bbbbbb", "path": "docs/a.md"}))
+	if len(old.actions) != 1 || old.actions[0][0] != "add_ref" {
+		t.Fatalf("actions = %v", old.actions)
+	}
+}
+
 func assertNotice(t *testing.T, message map[string]any, code string) {
 	t.Helper()
 	if TypeOf(message) != OutNotice {

@@ -262,7 +262,7 @@ func TestBadNameAndOversizedSummaries(t *testing.T) {
 
 func TestBudgetDegradesBodiesFromTheOldest(t *testing.T) {
 	f := newHistoryFixture(t)
-	// Each body is ~3000 tokens by the estimator's measure; only two fit in 8000.
+	// Each body is ~6000 tokens by the estimator's measure; only two fit in 16000.
 	big := strings.Repeat("摘要内容", 1500)
 	for i, age := range []time.Duration{time.Hour, 2 * time.Hour, 3 * time.Hour} {
 		id := "20260101-00000" + string(rune('1'+i))

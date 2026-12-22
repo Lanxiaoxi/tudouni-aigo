@@ -8,6 +8,7 @@ import {
   Eye,
   FilePlus,
   FolderPlus,
+  Link2,
   MessageSquare,
   Pause,
   Pencil,
@@ -18,10 +19,12 @@ import {
   TextCursorInput,
   Trash2,
   TriangleAlert,
+  Unlink,
   Upload,
 } from 'lucide-react';
 import { useApp } from '@/state/store';
-import { selectHistoryAvail, selectTrackAvail } from '@/state/selectors/tracks';
+import { selectHistoryAvail, selectRefsAvail, selectTrackAvail } from '@/state/selectors/tracks';
+import { activeRuntime } from '@/state/appView';
 import { useT } from '@/i18n/useT';
 import type { TKey } from '@/i18n';
 import { Tip } from '@/components/ui/kit';
@@ -32,11 +35,12 @@ import { ExplorerEntryDialog, type EntryAction } from '@/components/dock/explore
 import { detectEol, EDIT_MAX_BYTES } from '@/state/workspaceDock/editModel';
 import { chooseAttachmentFiles, uploadToWorkspace } from '@/runtime/tauri';
 import { formatBytes, formatRelative, formatTokensCompact, sessionDisplayName } from '@/utils/format';
-import type { TrackDetail } from '@/protocol/types';
+import type { TrackDetail, TrackRefFile } from '@/protocol/types';
 import {
   buildTrackTree,
   isOrphanSession,
   recentFiles,
+  splitForReference,
   trackDirPath,
   trackHistoryVisible,
   type TrackSection,
@@ -83,6 +87,7 @@ export function TrackView() {
   const tracks = useWorkspaceTracks();
   const avail = useApp(selectTrackAvail);
   const histAvail = useApp(selectHistoryAvail);
+  const refsAvail = useApp(selectRefsAvail);
   const requestTracks = useApp((s) => s.requestTracks);
   const setBoard = useApp((s) => s.setBoard);
   const host = useTrackHost();
@@ -209,9 +214,38 @@ export function TrackView() {
     refresh();
   }
 
+  // "Add to Reference files": a file inside the workspace is referenced by path
+  // (protocol 28), so the Track always sees its current text; anything else, or
+  // any file when the runtime predates references, is copied as before.
   async function upload() {
     const picked = await chooseAttachmentFiles();
-    await uploadInto('files', picked);
+    if (picked.length === 0) return;
+    const rt = activeRuntime(useApp.getState());
+    const workspace = rt?.session?.workspace ?? rt?.workspace ?? '';
+    const { refs, copies } =
+      refsAvail === 'ok' && (rt?.remoteWorkspaceId ?? null) === null
+        ? splitForReference(picked, workspace)
+        : { refs: [] as string[], copies: picked };
+    let failure: string | null = null;
+    for (const path of refs) {
+      const result = await useApp.getState().trackAction('add_ref', { trackId: id, path });
+      if (!result.ok) failure = describeTrackFailure(t, result);
+    }
+    if (copies.length > 0) await uploadInto('files', copies);
+    else if (refs.length > 0) {
+      setNote(
+        failure !== null
+          ? { tone: 'error', text: failure }
+          : { tone: 'info', text: t('track.ref.added', { n: refs.length }) },
+      );
+      refresh();
+    }
+  }
+
+  async function removeRef(path: string) {
+    const result = await useApp.getState().trackAction('remove_ref', { trackId: id, path });
+    setNote(result.ok ? null : { tone: 'error', text: describeTrackFailure(t, result) });
+    refresh();
   }
 
   // OS drop onto either tree. Registered once per mount; the ref keeps the
@@ -402,6 +436,8 @@ export function TrackView() {
             onUpload={writable ? () => void upload() : undefined}
             droppable={canDrop}
             dropDir={dropDir}
+            refs={detail?.ref_files ?? []}
+            onRemoveRef={writable && refsAvail === 'ok' ? (path) => void removeRef(path) : undefined}
           />
           {/* The third column. Hidden for a runtime below protocol 27, where the
               verbs and the fields do not exist. */}
@@ -577,6 +613,7 @@ const tKeys: Record<string, true> = {
   'track.problem.too_many': true,
   'track.problem.over_budget': true,
   'track.problem.unreadable': true,
+  'track.problem.missing': true,
 };
 
 function TrackHead({ title, onBack }: { title: string; onBack: () => void }) {
@@ -614,7 +651,13 @@ function TrackSectionTree({
   onUpload,
   droppable,
   dropDir,
+  refs = [],
+  onRemoveRef,
 }: {
+  /** Workspace files referenced by path (protocol 28), drawn under the tree. */
+  refs?: readonly TrackRefFile[];
+  /** Drop a reference; absent when it cannot be changed. */
+  onRemoveRef?: (path: string) => void;
   title: string;
   hint: string;
   empty: string;
@@ -771,7 +814,32 @@ function TrackSectionTree({
           ) : null}
         </div>
       </div>
-      {nodes.length === 0 ? <div className="trk-faint trk-pad">{empty}</div> : render(nodes, 0)}
+      {nodes.length === 0 && refs.length === 0 ? <div className="trk-faint trk-pad">{empty}</div> : render(nodes, 0)}
+      {refs.map((ref) => (
+        <div key={`ref:${ref.path}`} className="trk-row" style={{ paddingLeft: 6 }} title={t('track.ref.hint')}>
+          <span className="trk-row-main">
+            <span className="trk-caret-gap" />
+            <Link2 size={12} aria-hidden />
+            <span className="trk-row-name trk-mono">{ref.path}</span>
+            {ref.missing ? <span className="trk-flag">{t('track.ref.missing')}</span> : null}
+            {!ref.missing ? <span className="trk-faint">{formatBytes(ref.size)}</span> : null}
+          </span>
+          {onRemoveRef !== undefined ? (
+            <span className="trk-row-actions">
+              <Tip label={t('track.ref.remove')}>
+                <button
+                  type="button"
+                  className="lb-icon"
+                  aria-label={t('track.ref.remove')}
+                  onClick={() => onRemoveRef(ref.path)}
+                >
+                  <Unlink size={11} />
+                </button>
+              </Tip>
+            </span>
+          ) : null}
+        </div>
+      ))}
       {menu.node}
     </div>
   );

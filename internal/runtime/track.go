@@ -234,6 +234,41 @@ func (r *Runtime) TrackAction(action, trackID, title string) map[string]any {
 	return body
 }
 
+// TrackRef implements protocol.TrackRefService (protocol 28): add or drop one
+// workspace file the Track lists by path. The answer has TrackAction's shape,
+// with the path in `changed` so the front end knows which row it was about.
+func (r *Runtime) TrackRef(action, trackID, path string) map[string]any {
+	err := r.runTrackRef(track.Action(action), trackID, path)
+	body := r.trackBody()
+	if err != nil {
+		body["error"] = track.ErrorOf(err).Wire()
+		return body
+	}
+	body["changed"] = map[string]any{"track_id": trackID, "action": action, "path": path}
+	if detail, detailErr := r.trackDetail(trackID); detailErr == nil {
+		body["detail"] = detail
+	}
+	return body
+}
+
+func (r *Runtime) runTrackRef(action track.Action, id, path string) error {
+	if r.Tracks == nil {
+		return &track.Error{Code: track.CodeIO, Message: "Tracks are not available in this session"}
+	}
+	if id == "" {
+		return &track.Error{Code: track.CodeBadRequest, Message: string(action) + " needs a track_id"}
+	}
+	store := r.Tracks.Store()
+	switch action {
+	case track.ActionAddRef:
+		return store.AddRef(id, path, time.Now())
+	case track.ActionRemoveRef:
+		return store.RemoveRef(id, path)
+	default:
+		return &track.Error{Code: track.CodeUnknownAction, Message: "not a reference action"}
+	}
+}
+
 func (r *Runtime) runTrackAction(action track.Action, id, title string) (string, error) {
 	if r.Tracks == nil {
 		return "", &track.Error{Code: track.CodeIO, Message: "Tracks are not available in this session"}

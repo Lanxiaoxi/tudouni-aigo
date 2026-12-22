@@ -585,7 +585,8 @@
           "详情 = 摘要字段 + `root`（工作区相对、正斜杠，`.tudouni/tracks/<id>`）、`context_files: [{path, size, mtime_ms, injected, problem}]`、`resource_files: [{path, size, mtime_ms}]`（都按路径字典序）、",
           "`budget: {used, limit, estimated, over}`（`estimated` 恒为 true，`over` 表示**任何一项**上限被触发、正文本轮被整体扣下）、`problems: [{path, code, message}]`（`code` 是 `not_text` / `too_large` / `too_many` / `over_budget` / `unreadable`）、",
           "`injection_text`：成员会话本轮实际看到的 Track 段原文（archived 时是那一行归档提示；超限时是那一行说明）。`track.json` 损坏时详情是带 `broken` 的摘要加空列表。",
-          "protocol 27 起：`session_files: [{path, session_id, size, mtime_ms, generated_at_ms (0 表示未知), messages (-1 表示未知), edited, stale, member, injected, problem}]`（`problem` 是 `\"\"` / `bad_name` / `too_large` / `orphan` / `unreadable` / `too_many`）和 `history_budget: {used, limit, estimated, over}`。`injection_text` 包含会话历史一节；`problems` 也收录 `sessions/` 的问题，`path` 以 `sessions/` 开头。见 docs/design/track-contract-3.md。"
+          "protocol 27 起：`session_files: [{path, session_id, size, mtime_ms, generated_at_ms (0 表示未知), messages (-1 表示未知), edited, stale, member, injected, problem}]`（`problem` 是 `\"\"` / `bad_name` / `too_large` / `orphan` / `unreadable` / `too_many`）和 `history_budget: {used, limit, estimated, over}`。`injection_text` 包含会话历史一节；`problems` 也收录 `sessions/` 的问题，`path` 以 `sessions/` 开头。见 docs/design/track-contract-3.md。",
+          "protocol 28 起：`ref_files: [{path, size, mtime_ms, missing}]`（按路径字典序）：Track 按路径引用的工作区文件，`path` **相对于工作区根**（不是 Track 根），runtime 只 stat 不读内容，清单里列出路径，模型用文件工具按需读取。文件不在时 `missing: true`，`problems` 里有一条 `code = missing`（不扣下正文）。`refs.json` 读不了时 `problems` 里有一条 `path = refs.json`、`code = unreadable`。见 docs/design/track-contract-4.md。"
         ]
       },
       "changed": {

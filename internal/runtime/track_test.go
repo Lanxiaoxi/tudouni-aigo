@@ -615,3 +615,35 @@ func TestOpeningNoticesAreHandedOverOnce(t *testing.T) {
 		t.Errorf("second drain = %v", got)
 	}
 }
+
+func TestTrackRefAddsAndRemovesAWorkspaceReference(t *testing.T) {
+	r, tracks, _ := trackRuntime(t)
+	created := newTrack(t, tracks, "引用")
+	path := filepath.Join(tracks.Root(), "docs", "a.md")
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body := r.TrackRef("add_ref", created.ID, "docs/a.md")
+	if code := errorCode(body); code != "" {
+		t.Fatalf("error = %v", body["error"])
+	}
+	changed := body["changed"].(map[string]any)
+	if changed["path"] != "docs/a.md" || changed["action"] != "add_ref" {
+		t.Errorf("changed = %v", changed)
+	}
+	refs := body["detail"].(map[string]any)["ref_files"].([]any)
+	if len(refs) != 1 {
+		t.Fatalf("ref_files = %v", refs)
+	}
+	if code := errorCode(r.TrackRef("add_ref", created.ID, "../out.md")); code != track.CodeBadPath {
+		t.Errorf("an escaping path: %q", code)
+	}
+	if code := errorCode(r.TrackRef("add_ref", "", "docs/a.md")); code != track.CodeBadRequest {
+		t.Errorf("no track id: %q", code)
+	}
+	body = r.TrackRef("remove_ref", created.ID, "docs/a.md")
+	if refs := body["detail"].(map[string]any)["ref_files"].([]any); len(refs) != 0 {
+		t.Errorf("after remove: %v", refs)
+	}
+}
