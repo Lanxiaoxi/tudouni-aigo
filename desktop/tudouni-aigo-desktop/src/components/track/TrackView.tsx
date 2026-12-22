@@ -28,6 +28,7 @@ import { activeRuntime } from '@/state/appView';
 import { useT } from '@/i18n/useT';
 import type { TKey } from '@/i18n';
 import { Tip } from '@/components/ui/kit';
+import { SwitchRow } from '@/components/ui/SwitchRow';
 import { Markdown } from '@/components/ui/Markdown';
 import { TreeIcon } from '@/components/dock/explorer/fileIcon';
 import { ExplorerEditor, type EditorHandle } from '@/components/dock/explorer/ExplorerEditor';
@@ -175,6 +176,19 @@ export function TrackView() {
     setBusy(true);
     const result = await useApp.getState().trackAction(action, { trackId: id });
     setBusy(false);
+    setNote(result.ok ? null : { tone: 'error', text: describeTrackFailure(t, result) });
+  }
+
+  // History injection is a property of what member sessions receive, so its
+  // switch sits on the member card rather than in the history column.
+  const [busyInject, setBusyInject] = useState(false);
+  async function toggleInject(next: boolean) {
+    if (busyInject || histAvail !== 'ok' || summary === undefined || summary.status === 'archived') return;
+    setBusyInject(true);
+    const result = await useApp
+      .getState()
+      .trackAction(next ? 'enable_history' : 'disable_history', { trackId: id });
+    setBusyInject(false);
     setNote(result.ok ? null : { tone: 'error', text: describeTrackFailure(t, result) });
   }
 
@@ -552,6 +566,19 @@ export function TrackView() {
                 ))}
               </ul>
             )}
+            {/* Drawn only where the runtime has the verbs (protocol 27+): a dead
+                control would be worse than none. */}
+            {histAvail === 'ok' ? (
+              <div className="trk-member-switch">
+                <SwitchRow
+                  label={t('track.history.inject')}
+                  hint={t('track.history.injectHint')}
+                  checked={summary.history_injection}
+                  disabled={archived || busyInject}
+                  onChange={(next) => void toggleInject(next)}
+                />
+              </div>
+            ) : null}
           </div>
 
           <div className="trk-card">

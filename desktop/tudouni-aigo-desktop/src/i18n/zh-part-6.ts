@@ -91,8 +91,8 @@ export const zhPart6: Record<string, string> = {
   /* ---------------- session history (protocol 27) ---------------- */
   'track.history.title': '会话历史',
   'track.history.hint': '本 Track 各会话的交接摘要',
-  'track.history.inject': '注入到成员会话',
-  'track.history.injectHint': '成员会话会看到下面各会话的目录，以及放得下的摘要。',
+  'track.history.inject': '注入会话历史',
+  'track.history.injectHint': '成员会话能看到彼此的摘要。',
   'track.history.budget': '会话历史 {used} / {limit} tokens（估算）',
   'track.history.budgetOff': '注入已关闭，这里的内容不会进入任何请求。',
   'track.history.empty': '还没有成员会话。',

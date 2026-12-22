@@ -98,9 +98,8 @@ export const enTrack = {
   /* ---------------- session history (protocol 27) ---------------- */
   'track.history.title': 'Session history',
   'track.history.hint': 'Handoff summaries of this Track’s sessions',
-  'track.history.inject': 'Inject into member sessions',
-  'track.history.injectHint':
-    'Member sessions see a directory of the sessions below, and the summaries that fit.',
+  'track.history.inject': 'Inject session history',
+  'track.history.injectHint': 'Members see each other’s summaries.',
   'track.history.budget': 'History {used} / {limit} tokens (estimate)',
   'track.history.budgetOff': 'Injection is off, so none of this reaches a request.',
   'track.history.empty': 'No member sessions yet.',

@@ -4,7 +4,6 @@ import { Eye, LoaderCircle, Pencil, RefreshCw, Sparkles, Trash2 } from 'lucide-r
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import type { TKey } from '@/i18n';
-import { SwitchRow } from '@/components/ui/SwitchRow';
 import { Tip } from '@/components/ui/kit';
 import { formatBytes, formatRelative, formatTokensCompact, sessionDisplayName } from '@/utils/format';
 import type { VmSessionListItem } from '@/runtime/adapt';
@@ -82,7 +81,6 @@ export function TrackHistory({
   onDeleted: (rel: string) => void;
 }) {
   const t = useT();
-  const [busySwitch, setBusySwitch] = useState(false);
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [note, setNote] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const [confirmFor, setConfirmFor] = useState<string | null>(null);
@@ -115,17 +113,6 @@ export function TrackHistory({
       else next.delete(sessionId);
       return next;
     });
-  }
-
-  async function toggle(next: boolean) {
-    if (busySwitch || !canAct) return;
-    setBusySwitch(true);
-    setNote(null);
-    const result = await useApp
-      .getState()
-      .trackAction(next ? 'enable_history' : 'disable_history', { trackId });
-    setBusySwitch(false);
-    if (!result.ok) setNote({ tone: 'error', text: describeTrackFailure(t, result) });
   }
 
   async function generate(sessionId: string, force: boolean) {
@@ -249,20 +236,6 @@ export function TrackHistory({
           </Tip>
         ) : null}
       </div>
-
-      {/* The switch is drawn only where the runtime has it (protocol 27+): below
-          that the verbs do not exist and a dead control would be worse than none. */}
-      {histAvail === 'ok' ? (
-        <div className="trk-hist-switch">
-          <SwitchRow
-            label={t('track.history.inject')}
-            hint={t('track.history.injectHint')}
-            checked={injecting}
-            disabled={!canAct || busySwitch}
-            onChange={(next) => void toggle(next)}
-          />
-        </div>
-      ) : null}
 
       {budget !== undefined && budget.limit > 0 ? (
         <div className={`trk-hist-budget${injecting ? '' : ' is-off'}`}>

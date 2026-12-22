@@ -516,9 +516,24 @@
 
 /* ---------------- session history (the third column) ---------------- */
 
-.trk-hist-switch {
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+/* The history-injection switch at the foot of the member card. */
+.trk-member-switch {
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.trk-member-switch .wm-switch {
+  grid-template-columns: 34px minmax(0, 1fr);
+  column-gap: var(--space-2);
+  padding: var(--space-2) 0 0;
+}
+
+.trk-member-switch .wm-switch-label {
+  font-size: var(--text-compact);
+}
+
+.trk-member-switch .wm-switch-hint {
+  font-size: var(--text-caption);
 }
 
 .trk-hist-budget {
