@@ -124,7 +124,8 @@ type Prefs = {
   trackGroup: 'track' | 'flat';
   /** Folded Track groups in the rail, by Track id (plus the two fixed groups). */
   trackFolds: Record<string, boolean>;
-  /** Per workspace, the Track last chosen on purpose (default for a new session). */
+  /** Per workspace, the Track last chosen on purpose (default for a new session);
+   *  `''` is "No Track" chosen on purpose. */
   trackLast: Record<string, string>;
 };
 

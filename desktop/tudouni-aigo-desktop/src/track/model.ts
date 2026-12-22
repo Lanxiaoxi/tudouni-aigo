@@ -356,7 +356,9 @@ export function trackDropFor(from: TrackStatus, to: TrackStatus): TrackDrop | nu
  *      would quietly keep feeding a shelved topic. It stays reachable from the
  *      dropdown.
  *   3. The focused session is in no Track (or there is none): the workspace's
- *      last explicitly chosen Track, if it is still an active one.
+ *      last explicitly chosen Track, if it is still an active one. A last
+ *      choice of "no Track" is stored as `''`, matches no Track, and so gives
+ *      none: picking "No Track" is remembered as firmly as picking a Track.
  *   4. Otherwise none.
  *
  * A focused session in an archived or vanished Track is treated like rule 2: it

@@ -55,11 +55,14 @@ export function tracksSlice(
 > {
   const { set, get } = ctx;
 
-  /** The workspace's last deliberate Track, remembered for the default rule. */
+  /** The workspace's last deliberate choice, remembered for the default rule.
+   *  `null` ("no Track") is a choice too and is stored as `''`: forgetting it
+   *  would let an older Track come back as the default behind the person's back. */
   function rememberTrack(ws: string | null, id: string | null): void {
-    if (ws === null || id === null) return;
-    if (get().trackLast[ws] === id) return;
-    set({ trackLast: { ...get().trackLast, [ws]: id } });
+    if (ws === null) return;
+    const value = id ?? '';
+    if (get().trackLast[ws] === value) return;
+    set({ trackLast: { ...get().trackLast, [ws]: value } });
     persistPrefs(get());
   }
 
@@ -190,11 +193,11 @@ export function tracksSlice(
     async newSession(track) {
       const s = get();
       const ws = activeTrackWs(s);
-      // `undefined` is "ask the default rule"; `null` is "no Track"; an id is the
-      // person's explicit choice, which also becomes the workspace's last one.
+      // `undefined` is "ask the default rule"; `null` is "no Track"; an id is a
+      // Track. Both explicit answers become the workspace's last choice.
       const chosen = track === undefined ? selectDefaultTrackId(s) : track;
-      if (typeof chosen === 'string' && chosen !== '' && track !== undefined) rememberTrack(ws, chosen);
       const id = typeof chosen === 'string' && chosen !== '' ? chosen : null;
+      if (track !== undefined) rememberTrack(ws, id);
       await get().openSession(null, undefined, id === null ? undefined : { track: id });
     },
   };

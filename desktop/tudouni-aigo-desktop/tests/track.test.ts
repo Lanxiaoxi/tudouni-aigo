@@ -203,6 +203,7 @@ test('default Track: no Track on the focus uses the last choice while it is stil
   assert.equal(defaultTrackFor(null, [], ID_B).id, null, 'a Track that no longer exists');
   assert.equal(defaultTrackFor(null, [track(ID_B, 'active', { broken: 'x' })], ID_B).id, null);
   assert.equal(defaultTrackFor(null, [track(ID_B, 'active')], null).id, null);
+  assert.deepEqual(defaultTrackFor(null, [track(ID_B, 'active')], ''), { id: null, why: 'none' }, '"No Track" chosen last');
 });
 
 test('default Track: the list is fresher than the handshake', () => {
@@ -503,6 +504,26 @@ test('the store applies the default rule: focused active Track, paused Track, la
   assert.equal(selectDefaultTrackId(useApp.getState()), '', 'a paused Track is not inherited');
   deliver('k1', { tracks: [track(ID_A, 'paused'), track(ID_B, 'paused'), track(ID_C, 'active')], bound: { id: ID_A, title: 'A', status: 'active' } });
   assert.equal(selectDefaultTrackId(useApp.getState()), '', 'the list says paused: the list wins over the handshake');
+});
+
+test('choosing "No Track" for a new session is remembered and beats an older Track choice', async () => {
+  reset();
+  deliver('k1', { tracks: [track(ID_C, 'active')] });
+  // Opening a real session is not this test's concern; the stub is put back.
+  const realOpen = useApp.getState().openSession;
+  useApp.setState({ trackLast: { [wsKeyOf(WS)]: ID_C }, openSession: async () => {} } as never);
+  try {
+    assert.equal(selectDefaultTrackId(useApp.getState()), ID_C);
+    await useApp.getState().newSession(null);
+    assert.equal(useApp.getState().trackLast[wsKeyOf(WS)], '', 'the explicit "no Track" is stored');
+    assert.equal(selectDefaultTrackId(useApp.getState()), '', 'the next default is no Track');
+    await useApp.getState().newSession();
+    assert.equal(useApp.getState().trackLast[wsKeyOf(WS)], '', 'a default-rule session changes nothing');
+    await useApp.getState().newSession(ID_C);
+    assert.equal(selectDefaultTrackId(useApp.getState()), ID_C, 'picking a Track again takes over');
+  } finally {
+    useApp.setState({ openSession: realOpen });
+  }
 });
 
 /* ============================================================
