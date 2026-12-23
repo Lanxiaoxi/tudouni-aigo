@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Eye, LoaderCircle, Pencil, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { ChevronRight, Eye, LoaderCircle, Pencil, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { useApp } from '@/state/store';
 import { useT } from '@/i18n/useT';
 import type { TKey } from '@/i18n';
@@ -86,6 +86,9 @@ export function TrackHistory({
   const [confirmFor, setConfirmFor] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   const [batching, setBatching] = useState(false);
+  // Folding hides only the body; the header (and its batch button) stays, so a
+  // long member list does not push the rest of the column out of view.
+  const [folded, setFolded] = useState(false);
 
   const trackId = summary.id;
   const archived = summary.status === 'archived';
@@ -214,10 +217,17 @@ export function TrackHistory({
   return (
     <div className="trk-tree trk-hist">
       <div className="trk-tree-head">
-        <div>
+        <button
+          type="button"
+          className="trk-hist-fold"
+          aria-expanded={!folded}
+          onClick={() => setFolded((f) => !f)}
+        >
+          <ChevronRight size={11} className={`caret${folded ? '' : ' caret-open'}`} aria-hidden />
           <span className="trk-card-title">{t('track.history.title')}</span>
           <span className="trk-faint"> · {t('track.history.hint')}</span>
-        </div>
+          {folded && rows.length > 0 ? <span className="trk-count">{rows.length}</span> : null}
+        </button>
         {histAvail === 'ok' && rows.length > 0 ? (
           <Tip label={t('track.history.generateAllHint', { due: plan.due.length })}>
             <button
@@ -237,6 +247,8 @@ export function TrackHistory({
         ) : null}
       </div>
 
+      {folded ? null : (
+        <>
       {budget !== undefined && budget.limit > 0 ? (
         <div className={`trk-hist-budget${injecting ? '' : ' is-off'}`}>
           <div
@@ -375,6 +387,8 @@ export function TrackHistory({
           </ul>
         </div>
       ) : null}
+        </>
+      )}
 
       {confirmFor !== null ? (
         <OverwriteDialog

@@ -536,6 +536,28 @@
   font-size: var(--text-caption);
 }
 
+/* The history header doubles as its fold toggle: strip the button box so it
+   reads like the plain title it replaced. */
+.trk-hist-fold {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trk-hist-fold > .trk-faint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .trk-hist-budget {
   display: flex;
   align-items: center;
